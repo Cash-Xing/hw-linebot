@@ -23,6 +23,8 @@ bot.on('message', (event) => {
       askLocation(event, 'parking', '請傳送你的位置，我幫你找附近的停車場')
     } else if (event.message.text === '附近公車') {
       askLocation(event, 'bus', '請傳送你的位置，我幫你找附近的公車站牌')
+    } else if (event.message.text === '附近YouBike') {
+      askLocation(event, 'ubike', '請傳送你的位置，我幫你找最近的 YouBike 站點')
     }
   } else if (event.message.type === 'location') {
     const request = takeLocationRequest(event.source.userId)

@@ -5,13 +5,19 @@ import templateFarm from '../templates/farm.js'
 
 export default async (event) => {
   try {
+    const keyword = event.message.text.replace('查農場', '').trim()
+    if (keyword === '') {
+      await event.reply('請輸入農場名稱，例如：查農場 溪')
+      return
+    }
+
     const { data } = await axios.get(
       'https://data.moa.gov.tw/Service/OpenData/ODwsv/ODwsvAttractions.aspx?IsTransData=1&UnitId=192',
     )
 
     const bubbles = data
       .filter((value) => {
-        return value.Name.includes(event.message.text.replace('查農場', '').trim())
+        return value.Name.includes(keyword)
       })
       .slice(0, 3)
       .map((value) => {
