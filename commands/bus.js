@@ -1,21 +1,28 @@
 import axios from 'axios'
+import { gunzipSync } from 'node:zlib'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
 import templateBus from '../templates/bus.js'
 
-// 公車站位資訊：每一筆是「某路線在某一站」，同一個站牌會有很多筆
-const STOPS_URL = 'https://data.ntpc.gov.tw/api/datasets/34b402a8-53d9-483d-9406-24a682c2d6dc/json'
-// 公車路線清單：路線編號對應路線名稱與起訖站
-const ROUTES_URL = 'https://data.ntpc.gov.tw/api/datasets/0ee4e6bf-cee6-4ec8-8fe1-71f544015127/json'
-// 公車預估到站時間：用站位 ID 對應，時間是剩餘秒數（負數是狀態代碼）
-const ETA_URL = 'https://data.ntpc.gov.tw/api/datasets/07f7ccb3-ed00-43c4-966d-08e9dab24e95/json'
+// 新北市：公車站位資訊（每一筆是「某路線在某一站」，同一個站牌會有很多筆）、
+// 公車路線清單（路線編號對應路線名稱與起訖站）、預估到站時間（剩餘秒數，負數是狀態代碼）
+const NTPC_STOPS_URL =
+  'https://data.ntpc.gov.tw/api/datasets/34b402a8-53d9-483d-9406-24a682c2d6dc/json'
+const NTPC_ROUTES_URL =
+  'https://data.ntpc.gov.tw/api/datasets/0ee4e6bf-cee6-4ec8-8fe1-71f544015127/json'
+const NTPC_ETA_URL =
+  'https://data.ntpc.gov.tw/api/datasets/07f7ccb3-ed00-43c4-966d-08e9dab24e95/json'
+// 臺北市：同樣三種資料，格式是 gzip 壓縮的 JSON
+const TPE_STOPS_URL = 'https://tcgbusfs.blob.core.windows.net/blobbus/GetStop.gz'
+const TPE_ROUTES_URL = 'https://tcgbusfs.blob.core.windows.net/blobbus/GetRoute.gz'
+const TPE_ETA_URL = 'https://tcgbusfs.blob.core.windows.net/blobbus/GetEstimateTime.gz'
 
 const PAGE_SIZE = 1000
 const PARALLEL_PAGES = 8
 // 站牌和路線資料很少變動，快取一天；到站時間變動快，只快取 30 秒
 const STOP_CACHE_MS = 24 * 60 * 60 * 1000
 const ETA_CACHE_MS = 30 * 1000
-// 到站資料每次更新都會先清空，再花約 30 秒逐步補回，這段期間抓到的資料不完整
+// 新北市的到站資料每次更新都會先清空，再花約 30 秒逐步補回，這段期間抓到的資料不完整
 // 筆數達到站位數的 95% 才算完整；不完整時每 3 秒重抓，最多等 40 秒（LINE 的回覆期限約 1 分鐘）
 const ETA_COMPLETE_RATIO = 0.95
 const ETA_RETRY_MS = 3 * 1000
@@ -26,8 +33,8 @@ const NEARBY_KM = 1
 const SHOW_STOPS = 3
 const SHOW_BUSES = 5
 
-// 一次平行抓好幾頁；只要有一頁不滿 1000 筆，就代表已經到最後一頁
-const fetchAll = async (url) => {
+// 新北市：一次平行抓好幾頁；只要有一頁不滿 1000 筆，就代表已經到最後一頁
+const fetchNtpc = async (url) => {
   const rows = []
   for (let start = 0; ; start += PARALLEL_PAGES) {
     const pages = await Promise.all(
@@ -40,41 +47,98 @@ const fetchAll = async (url) => {
   }
 }
 
-const loadStops = cached(async () => {
-  const [stops, routes] = await Promise.all([fetchAll(STOPS_URL), fetchAll(ROUTES_URL)])
+// 臺北市：下載 .gz 後解壓縮，資料在 BusInfo 裡；開頭可能有 BOM
+const fetchTaipei = async (url) => {
+  const { data } = await axios.get(url, { responseType: 'arraybuffer' })
+  const text = gunzipSync(Buffer.from(data))
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+  return JSON.parse(text).BusInfo ?? []
+}
 
-  // 同一個 stoplocationid 是同一個實體站牌，把經過它的所有路線站位合併起來
-  const byLocation = new Map()
-  for (const stop of stops) {
-    if (!byLocation.has(stop.stoplocationid)) {
-      byLocation.set(stop.stoplocationid, {
-        name: stop.namezh,
-        lat: Number(stop.latitude),
-        lng: Number(stop.longitude),
-        stopIds: [],
-      })
-    }
-    byLocation.get(stop.stoplocationid).stopIds.push(stop.id)
-  }
+// 兩個城市的欄位名稱只差大小寫，統一整理成同樣的格式
+// 站位：{ id, locationId, name, lat, lng }；路線：{ id, name, departure, destination }
+// 到站：{ stopId, routeId, goBack, estimate }
+const cities = [
+  {
+    name: '新北市',
+    fetchStops: async () => {
+      const [stops, routes] = await Promise.all([
+        fetchNtpc(NTPC_STOPS_URL),
+        fetchNtpc(NTPC_ROUTES_URL),
+      ])
+      return {
+        stops: stops.map((stop) => ({
+          id: String(stop.id),
+          locationId: String(stop.stoplocationid),
+          name: stop.namezh,
+          lat: Number(stop.latitude),
+          lng: Number(stop.longitude),
+        })),
+        routes: routes.map((route) => ({
+          id: String(route.id),
+          name: route.namezh,
+          departure: route.departurezh,
+          destination: route.destinationzh,
+        })),
+      }
+    },
+    fetchEta: async () => {
+      const records = await fetchNtpc(NTPC_ETA_URL)
+      return records.map((record) => ({
+        stopId: String(record.stopid),
+        routeId: String(record.routeid),
+        goBack: String(record.goback),
+        estimate: String(record.estimatetime),
+      }))
+    },
+  },
+  {
+    name: '臺北市',
+    fetchStops: async () => {
+      const [stops, routes] = await Promise.all([
+        fetchTaipei(TPE_STOPS_URL),
+        fetchTaipei(TPE_ROUTES_URL),
+      ])
+      return {
+        stops: stops.map((stop) => ({
+          id: String(stop.Id),
+          locationId: String(stop.stopLocationId),
+          name: stop.nameZh,
+          lat: Number(stop.latitude),
+          lng: Number(stop.longitude),
+        })),
+        routes: routes.map((route) => ({
+          id: String(route.Id),
+          name: route.nameZh,
+          departure: route.departureZh,
+          destination: route.destinationZh,
+        })),
+      }
+    },
+    fetchEta: async () => {
+      const records = await fetchTaipei(TPE_ETA_URL)
+      return records.map((record) => ({
+        stopId: String(record.StopID),
+        routeId: String(record.RouteID),
+        goBack: String(record.GoBack),
+        estimate: String(record.EstimateTime),
+      }))
+    },
+  },
+]
 
-  return {
-    places: [...byLocation.values()],
-    stopCount: stops.length,
-    routes: new Map(routes.map((route) => [route.id, route])),
-  }
-}, STOP_CACHE_MS)
-
-// 整理成 Map：站位 ID → 即將到站的班次 [{ routeid, goback, seconds }]
+// 整理成 Map：站位 ID → 即將到站的班次 [{ routeId, goBack, seconds }]
 const groupEta = (records) => {
   const byStop = new Map()
   for (const record of records) {
     // 只有純數字才是剩餘秒數；負數是狀態代碼（例如未發車、不停靠），略過
-    if (!/^\d+$/.test(record.estimatetime)) continue
-    if (!byStop.has(record.stopid)) byStop.set(record.stopid, [])
-    byStop.get(record.stopid).push({
-      routeid: record.routeid,
-      goback: record.goback,
-      seconds: Number(record.estimatetime),
+    if (!/^\d+$/.test(record.estimate)) continue
+    if (!byStop.has(record.stopId)) byStop.set(record.stopId, [])
+    byStop.get(record.stopId).push({
+      routeId: record.routeId,
+      goBack: record.goBack,
+      seconds: Number(record.estimate),
     })
   }
   return byStop
@@ -82,45 +146,76 @@ const groupEta = (records) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// 最近一份完整的到站資料 { at: 抓取時間, byStop }
-let lastEta = null
-
-// 回傳完整的到站資料；等太久仍不完整時拋出錯誤（不會被快取，下次查詢會重新抓）
-const loadEta = cached(async () => {
-  const { stopCount } = await loadStops()
-  const deadline = Date.now() + ETA_WAIT_MS
-  let previousCount = 0
-
-  for (;;) {
-    const at = Date.now()
-    // 更新期間偶爾會抓取失敗，當成不完整再試一次
-    const records = await fetchAll(ETA_URL).catch(() => [])
-    const count = records.length
-    // 筆數偏少但連續兩次相同，代表資料沒有在增加，本來就只有這些
-    const isComplete =
-      count >= stopCount * ETA_COMPLETE_RATIO || (count > 0 && count === previousCount)
-
-    if (isComplete) {
-      lastEta = { at, byStop: groupEta(records) }
-      return lastEta
+for (const city of cities) {
+  city.loadStops = cached(async () => {
+    const { stops, routes } = await city.fetchStops()
+    return {
+      stops,
+      routes: new Map(routes.map((route) => [route.id, route])),
     }
-    if (lastEta && Date.now() - lastEta.at < ETA_REUSE_MS) return lastEta
-    if (Date.now() + ETA_RETRY_MS > deadline) throw new Error('公車到站資料更新中')
+  }, STOP_CACHE_MS)
 
-    previousCount = count
-    await sleep(ETA_RETRY_MS)
+  // 最近一份完整的到站資料 { at: 抓取時間, byStop }
+  let lastEta = null
+
+  // 回傳完整的到站資料；等太久仍不完整時拋出錯誤（不會被快取，下次查詢會重新抓）
+  city.loadEta = cached(async () => {
+    const stopCount = (await city.loadStops()).stops.length
+    const deadline = Date.now() + ETA_WAIT_MS
+    let previousCount = 0
+
+    for (;;) {
+      const at = Date.now()
+      // 更新期間偶爾會抓取失敗，當成不完整再試一次
+      const records = await city.fetchEta().catch(() => [])
+      const count = records.length
+      // 筆數偏少但連續兩次相同，代表資料沒有在增加，本來就只有這些
+      const isComplete =
+        count >= stopCount * ETA_COMPLETE_RATIO || (count > 0 && count === previousCount)
+
+      if (isComplete) {
+        lastEta = { at, byStop: groupEta(records) }
+        return lastEta
+      }
+      if (lastEta && Date.now() - lastEta.at < ETA_REUSE_MS) return lastEta
+      if (Date.now() + ETA_RETRY_MS > deadline) throw new Error(`${city.name}公車到站資料更新中`)
+
+      previousCount = count
+      await sleep(ETA_RETRY_MS)
+    }
+  }, ETA_CACHE_MS)
+
+  // 先載入站牌資料，讓第一次查詢不用等太久
+  city.loadStops().catch((error) => {
+    console.error(`${city.name}公車站牌資料預先載入失敗`, error.message)
+  })
+}
+
+// 同一個實體站牌（stopLocationId，雙北共用同一套編號）可能有兩個城市的路線，合併成一個站牌
+const mergePlaces = (networks) => {
+  const byLocation = new Map()
+  for (const { city, network } of networks) {
+    for (const stop of network.stops) {
+      if (!byLocation.has(stop.locationId)) {
+        byLocation.set(stop.locationId, {
+          name: stop.name,
+          lat: stop.lat,
+          lng: stop.lng,
+          stops: [],
+        })
+      }
+      byLocation.get(stop.locationId).stops.push({ city, id: stop.id })
+    }
   }
-}, ETA_CACHE_MS)
-
-// 先載入站牌資料，讓第一次查詢不用等太久
-loadStops().catch((error) => console.error('公車站牌資料預先載入失敗', error.message))
+  return [...byLocation.values()]
+}
 
 const routeLabel = (bus, routes) => {
-  const route = routes.get(bus.routeid)
-  // goback 0 是去程，往終點站；1 是返程，往起點站
-  const destination = String(bus.goback) === '0' ? route?.destinationzh : route?.departurezh
+  const route = routes.get(bus.routeId)
+  // goBack 0 是去程，往終點站；1 是返程，往起點站
+  const destination = bus.goBack === '0' ? route?.destination : route?.departure
   return {
-    route: route?.namezh ?? bus.routeid,
+    route: route?.name ?? bus.routeId,
     destination: destination ? `往 ${destination}` : '',
   }
 }
@@ -132,9 +227,24 @@ const etaText = (seconds) => {
 export default async (event) => {
   try {
     const { latitude, longitude } = event.message
-    const [{ places, routes }, eta] = await Promise.all([loadStops(), loadEta().catch(() => null)])
 
-    const nearest = places
+    // 某個城市的資料抓不到時，仍然用其他城市的資料回覆
+    const results = await Promise.allSettled(cities.map((city) => city.loadStops()))
+    const networks = []
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') {
+        networks.push({ city: cities[i], network: result.value })
+      } else {
+        console.error(`${cities[i].name}公車站牌資料抓取失敗`, result.reason?.message)
+      }
+    })
+
+    if (networks.length === 0) {
+      await event.reply('公車站牌資料暫時無法取得，請稍後再試')
+      return
+    }
+
+    const nearest = mergePlaces(networks)
       .map((place) => {
         return { ...place, distance: distance(place.lat, place.lng, latitude, longitude, 'K') }
       })
@@ -143,21 +253,48 @@ export default async (event) => {
       .slice(0, SHOW_STOPS)
 
     if (nearest.length === 0) {
-      await event.reply(`附近 ${NEARBY_KM} 公里內查無公車站牌`)
+      // 有城市的資料抓不到時，查不到可能只是少了那個城市的資料，不要說附近沒有站牌
+      await event.reply(
+        networks.length < cities.length
+          ? '部分公車資料暫時無法取得，請稍後再試'
+          : `附近 ${NEARBY_KM} 公里內查無公車站牌（目前只提供臺北市與新北市的公車資料）`,
+      )
       return
     }
 
-    if (!eta) {
+    // 只抓附近站牌用得到的城市的到站資料，避免一個城市更新中拖慢另一個城市
+    const neededCities = [...new Set(nearest.flatMap((place) => place.stops.map((s) => s.city)))]
+    const etaByCity = new Map(
+      await Promise.all(
+        neededCities.map(async (city) => [
+          city,
+          await city.loadEta().catch((error) => {
+            console.error(error.message)
+            return null
+          }),
+        ]),
+      ),
+    )
+
+    if ([...etaByCity.values()].every((eta) => eta === null)) {
       await event.reply('公車到站資料更新中，請稍後再試')
       return
     }
 
-    // 扣掉抓取後經過的時間，並略過已經離站的班次
-    const elapsed = Math.round((Date.now() - eta.at) / 1000)
+    const routesByCity = new Map(networks.map(({ city, network }) => [city, network.routes]))
     const stops = nearest.map((place) => {
-      const buses = place.stopIds
-        .flatMap((id) => eta.byStop.get(id) ?? [])
-        .map((bus) => ({ ...bus, seconds: bus.seconds - elapsed }))
+      const buses = place.stops
+        .flatMap(({ city, id }) => {
+          const eta = etaByCity.get(city)
+          if (!eta) return []
+          // 扣掉抓取後經過的時間
+          const elapsed = Math.round((Date.now() - eta.at) / 1000)
+          return (eta.byStop.get(id) ?? []).map((bus) => ({
+            ...routeLabel(bus, routesByCity.get(city)),
+            seconds: bus.seconds - elapsed,
+          }))
+        })
+        // 略過已經離站的班次
         .filter((bus) => bus.seconds >= 0)
         .sort((a, b) => a.seconds - b.seconds)
 
@@ -165,8 +302,8 @@ export default async (event) => {
         name: place.name,
         distance: place.distance,
         count: buses.length,
-        buses: buses.slice(0, SHOW_BUSES).map((bus) => {
-          return { ...routeLabel(bus, routes), eta: etaText(bus.seconds) }
+        buses: buses.slice(0, SHOW_BUSES).map(({ seconds, ...bus }) => {
+          return { ...bus, eta: etaText(seconds) }
         }),
       }
     })
