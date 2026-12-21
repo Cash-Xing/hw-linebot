@@ -1,4 +1,4 @@
-// 產生圖文選單圖片 richmenu/richmenu.png（2500 x 843，左右各一格），
+// 產生圖文選單圖片 richmenu/richmenu.png（2500 x 1200，左右各一格），
 // 以及卡片標頭用的小圖示 public/icons/parking.png、bus.png（192 x 192）
 // 插畫是用 Canva 產生的（richmenu/art/），文字使用 Windows 內建的微軟正黑體
 // 用法：node scripts/build-richmenu-image.js
@@ -9,7 +9,8 @@ import { Resvg } from '@resvg/resvg-js'
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 
 const WIDTH = 2500
-const HEIGHT = 843
+// LINE 的中型選單高度；改高度時 scripts/setup-richmenu.js 也要一起改
+const HEIGHT = 1200
 const CELL = WIDTH / 2
 
 // 文字要和 scripts/setup-richmenu.js 的按鈕一致；顏色和卡片標頭一致
@@ -45,13 +46,13 @@ const artImage = (name, x, y, size, crop) => {
     x="${x - crop.x * scale}" y="${y - crop.y * scale}" />`
 }
 
-const CARD = 440
-const CARD_Y = 70
-const CARD_RADIUS = 80
-const LABEL_Y = 655
-const LABEL_SIZE = 84
-const SUBTITLE_Y = 750
-const SUBTITLE_SIZE = 46
+const CARD = 620
+const CARD_Y = 125
+const CARD_RADIUS = 110
+const LABEL_Y = 912
+const LABEL_SIZE = 104
+const SUBTITLE_Y = 1042
+const SUBTITLE_SIZE = 56
 
 const cellSvg = ({ art, label, subtitle, colors }, index) => {
   const x = index * CELL
@@ -72,9 +73,9 @@ const cellSvg = ({ art, label, subtitle, colors }, index) => {
     </defs>
     <rect x="${x}" y="0" width="${CELL}" height="${HEIGHT}" fill="url(#bg${index})" />
     <g clip-path="url(#cell${index})" fill="#FFFFFF">
-      <circle cx="${x + CELL - 60}" cy="40" r="330" opacity="0.08" />
-      <circle cx="${x + 90}" cy="${HEIGHT - 20}" r="230" opacity="0.07" />
-      <circle cx="${x + 230}" cy="150" r="46" opacity="0.10" />
+      <circle cx="${x + CELL - 60}" cy="40" r="440" opacity="0.08" />
+      <circle cx="${x + 90}" cy="${HEIGHT - 20}" r="300" opacity="0.07" />
+      <circle cx="${x + 190}" cy="190" r="60" opacity="0.10" />
     </g>
     <rect x="${cardX}" y="${CARD_Y}" width="${CARD}" height="${CARD}" rx="${CARD_RADIUS}"
       fill="#FEFEFE" filter="url(#shadow)" />
@@ -88,7 +89,7 @@ const cellSvg = ({ art, label, subtitle, colors }, index) => {
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
   <defs>
     <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.22" />
+      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#000000" flood-opacity="0.22" />
     </filter>
   </defs>
   ${cells.map(cellSvg).join('\n')}

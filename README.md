@@ -134,7 +134,7 @@
 
 圖文選單是聊天室底部常駐的圖示按鈕，使用者一進入對話就能直接點選功能。設定方式：
 
-1. 圖片是 `richmenu/richmenu.png`（2500 × 843，左右兩格）。插畫是用 Canva 的 AI 產生的（`richmenu/art/parking.png`、`bus.png`，1024 × 1024），中文字由程式疊上去，避免 AI 產生的文字變形。要改文字、插畫或顏色時，修改 `scripts/build-richmenu-image.js` 再重新產生（文字使用 Windows 內建的微軟正黑體）。同一個指令也會產生卡片標頭用的小圖示 `public/icons/parking.png`、`bus.png`（192 × 192）：
+1. 圖片是 `richmenu/richmenu.png`（2500 × 1200，LINE 的中型選單，左右兩格）。插畫是用 Canva 的 AI 產生的（`richmenu/art/parking.png`、`bus.png`，1024 × 1024），中文字由程式疊上去，避免 AI 產生的文字變形。要改文字、插畫或顏色時，修改 `scripts/build-richmenu-image.js` 再重新產生（文字使用 Windows 內建的微軟正黑體）。同一個指令也會產生卡片標頭用的小圖示 `public/icons/parking.png`、`bus.png`（192 × 192）：
 
    ```bash
    npm run richmenu:image
@@ -188,7 +188,7 @@
 ├── .github/workflows/
 │   └── test.yml             GitHub Actions：push 時自動檢查格式與執行測試
 ├── richmenu/
-│   ├── richmenu.png         圖文選單圖片（2500 × 843）
+│   ├── richmenu.png         圖文選單圖片（2500 × 1200）
 │   └── art/                 Canva 產生的插畫原圖
 ├── public/icons/            卡片標頭的小圖示（LINE 從 GitHub 讀取）
 ├── scripts/
