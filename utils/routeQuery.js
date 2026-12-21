@@ -17,6 +17,10 @@ const ROUTE_WORDS = /^(?:公車|客運)?(.+?)(?:路公車|號公車|公車|客�
 
 export const isRouteName = (text) => ROUTE_PATTERN.test(normalizeRoute(text))
 
+// 按鈕資料與 TDX 查詢條件裡的路線名稱：比 isRouteName 寬（例如「307莒光」「300(副)」），
+// 只要是文字、數字、括號、連字號就可以（沒有引號，放進查詢條件也安全）
+export const isSafeRouteName = (text) => /^[\p{L}\p{N}()-]{1,12}$/u.test(normalizeRoute(text))
+
 const routeOf = (token) => {
   const match = ROUTE_WORDS.exec(normalizeRoute(token))
   return match && ROUTE_PATTERN.test(match[1]) ? match[1] : null

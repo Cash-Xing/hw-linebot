@@ -1,6 +1,7 @@
 import { formatDistanceDrive, formatServiceTime, formatTime } from '../utils/format.js'
 import { summarizeFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
+import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
 import { cardHeader, panel, THEMES } from './theme.js'
 
@@ -107,6 +108,21 @@ const KINDS = {
   },
 }
 
+// 分享的文字：名稱、空位、收費、地址與導航連結（網址太長時先拿掉地址與收費）
+const shareText = (value, kind, fee) => {
+  const spaces =
+    value.availableCar === null
+      ? ''
+      : `剩 ${value.availableCar} 格空位（${formatTime(value.spacesAt)} 的資料）`
+  return shareUri([
+    { text: `🅿️ ${value.name}（${KINDS[kind].title}）` },
+    { text: spaces },
+    { text: fee.text !== '未提供' ? `${fee.label}：${fee.text}` : '', optional: true },
+    { text: value.address ? `${KINDS[kind].addressLabel}：${value.address}` : '', optional: true },
+    { text: `導航：https://www.google.com/maps/dir/?api=1&destination=${coords(value)}` },
+  ])
+}
+
 // query 是使用者查詢的位置與條件，給「重新整理」重新查詢用；kind 是 parking 或 street
 export default (value, query, kind = 'parking') => {
   const status = parkingStatus(value.availableCar, value.totalCar)
@@ -123,6 +139,20 @@ export default (value, query, kind = 'parking') => {
       spacing: 'sm',
       contents: [pill(status), ...(value.charging ? [pill(CHARGING)] : []), { type: 'filler' }],
     },
+    // 最近的空位變化，例如「📉 25 分鐘內少了 30 格，可能快滿了」（只有雙北有）
+    ...(value.trend
+      ? [
+          {
+            type: 'text',
+            text: value.trend.text,
+            size: 'xs',
+            color: value.trend.color,
+            weight: 'bold',
+            margin: 'sm',
+            wrap: true,
+          },
+        ]
+      : []),
     panel(
       THEME,
       [
@@ -147,7 +177,12 @@ export default (value, query, kind = 'parking') => {
   return {
     type: 'bubble',
     // 停車場是開車去的，顯示開車時間
-    header: cardHeader(THEME, KINDS[kind].title, formatDistanceDrive(value.distance)),
+    header: cardHeader(
+      THEME,
+      KINDS[kind].title,
+      formatDistanceDrive(value.distance),
+      shareText(value, kind, fee),
+    ),
     body: { type: 'box', layout: 'vertical', contents: body },
     footer: {
       type: 'box',

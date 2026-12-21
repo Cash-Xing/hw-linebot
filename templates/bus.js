@@ -1,5 +1,6 @@
 import { formatDistanceWalk, formatTime } from '../utils/format.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
+import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
 import { cardHeader, panel, THEMES } from './theme.js'
 
@@ -67,6 +68,17 @@ const busRow = (bus) => {
   }
 }
 
+// 分享的文字：站牌名稱、經過的路線與位置連結（到站時間變得快，不分享）
+const shareText = (value) => {
+  const routes = [...new Set(value.buses.map((bus) => bus.route))].join('、')
+  return shareUri([
+    { text: `🚏 ${value.name}（公車站牌）` },
+    { text: value.address, optional: true },
+    { text: routes ? `路線：${routes}` : '', optional: true },
+    { text: `位置：https://www.google.com/maps/search/?api=1&query=${coords(value)}` },
+  ])
+}
+
 // location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的抓取時間
 export default (value, { location, etaAt }) => {
   const subtitle = [value.address, value.count > 0 ? `共 ${value.count} 班車在路上` : '']
@@ -88,7 +100,7 @@ export default (value, { location, etaAt }) => {
 
   return {
     type: 'bubble',
-    header: cardHeader(THEME, '公車站牌', formatDistanceWalk(value.distance)),
+    header: cardHeader(THEME, '公車站牌', formatDistanceWalk(value.distance), shareText(value)),
     body: {
       type: 'box',
       layout: 'vertical',

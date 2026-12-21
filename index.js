@@ -1,6 +1,6 @@
 import 'dotenv/config'
 import linebot from 'linebot'
-import commandParking, { prefetchParking } from './commands/parking.js'
+import commandParking, { prefetchParking, TREND_POLL_MS } from './commands/parking.js'
 import commandBus, { prefetchBus } from './commands/bus.js'
 import commandStreet from './commands/street.js'
 import commandRoute, { commandLine } from './commands/route.js'
@@ -17,7 +17,8 @@ import { parseRefresh, parseRoute } from './utils/refresh.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
-import { parseQuickQuery } from './utils/quickQuery.js'
+import { isHelpRequest, parseQuickQuery } from './utils/quickQuery.js'
+import templateHelp from './templates/help.js'
 import { parseRouteQuery } from './utils/routeQuery.js'
 
 const bot = linebot({
@@ -136,6 +137,8 @@ bot.on('message', (event) => {
     } else if (text === '查詢附近公車' || text === '附近公車') {
       askLocation(event, 'bus', prompts.bus)
       prefetchBus()
+    } else if (isHelpRequest(text)) {
+      event.reply(templateHelp()).catch((error) => console.error(error))
     } else if (text) {
       // 指定公車路線，例如「307」「台北101 307」
       const line = parseRouteQuery(text)
@@ -177,6 +180,11 @@ bot.on('message', (event) => {
   }
 })
 
+// 加入好友（或解除封鎖）時，先介紹怎麼用
+bot.on('follow', (event) => {
+  event.reply(templateHelp()).catch((error) => console.error(error))
+})
+
 // 卡片的「重新整理」「用上次的位置」等按鈕：資料裡帶著查詢的位置，不用再傳一次位置
 // 公車卡片上點路線：看路線詳細
 bot.on('postback', (event) => {
@@ -203,4 +211,7 @@ const warmUp = async () => {
 bot.listen('/', process.env.PORT || 3000, () => {
   console.log('機器人啟動')
   warmUp()
+  // 伺服器醒著時定時抓雙北的剩餘車位，累積「N 分鐘內少了幾格」的空位變化
+  // （Render 免費方案沒人查詢時會休眠，休眠時不會抓，也不會讓伺服器保持清醒）
+  setInterval(() => prefetchParking(), TREND_POLL_MS).unref()
 })

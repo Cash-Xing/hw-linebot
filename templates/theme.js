@@ -19,8 +19,26 @@ export const THEMES = {
   },
 }
 
+// 標頭右邊的「分享」小按鈕（半透明白底）
+const shareButton = (uri) => {
+  return {
+    type: 'box',
+    layout: 'vertical',
+    flex: 0,
+    backgroundColor: '#FFFFFF33',
+    cornerRadius: 'xxl',
+    paddingStart: '10px',
+    paddingEnd: '10px',
+    paddingTop: '4px',
+    paddingBottom: '4px',
+    action: { type: 'uri', label: '分享', uri },
+    contents: [{ type: 'text', text: '分享', color: '#FFFFFF', size: 'xs', weight: 'bold' }],
+  }
+}
+
 // 卡片標頭：左邊是插畫小圖示，右邊兩行字（例如「汽車停車場」與「350 公尺・開車約 1 分鐘」）
-export const cardHeader = (theme, title, subtitle) => {
+// share 是分享按鈕的網址（utils/share.js），沒有就不顯示
+export const cardHeader = (theme, title, subtitle, share = null) => {
   return {
     type: 'box',
     layout: 'horizontal',
@@ -66,6 +84,7 @@ export const cardHeader = (theme, title, subtitle) => {
             : []),
         ],
       },
+      ...(share ? [shareButton(share)] : []),
     ],
   }
 }

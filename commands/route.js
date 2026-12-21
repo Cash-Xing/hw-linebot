@@ -1,4 +1,4 @@
-import { findRouteStops, LINE_KM, loadRouteDetail } from './bus.js'
+import { findRouteStops, LINE_KM, loadRouteDetail, suggestRoutes } from './bus.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
 import { normalizeRoute } from '../utils/routeQuery.js'
 import { etaText, headlineOf, isRunning, markBuses } from '../utils/busPosition.js'
@@ -95,11 +95,24 @@ export const commandLine = async (event, query) => {
     const { stops, error } = await findRouteStops(query)
     const results = (await Promise.all(stops.map(routeBubble))).filter(Boolean)
     if (results.length === 0) {
-      const text = error
-        ? errorText(`${name} 的路線資料`, error)
-        : `附近 ${LINE_KM} 公里內找不到 ${name} 的站牌，請確認路線名稱，或換個位置查詢`
+      // 建議名稱相近的路線，點了直接查；部分資料抓不到時，仍然建議抓得到的部分
+      const suggestions = await suggestRoutes(query, name).catch(() => [])
+      const hint = suggestions.length > 0 ? `要找的是不是：${suggestions.join('、')}？` : ''
+      let text
+      if (error) {
+        text = [errorText(`${name} 的路線資料`, error), hint].filter(Boolean).join('\n')
+      } else {
+        text = `附近 ${LINE_KM} 公里內找不到 ${name} 的站牌，${hint || '請確認路線名稱，或換個位置查詢'}`
+      }
       // 3 公里內都找不到，就不放「附近的站牌」按鈕
-      const others = items.slice(0, -1)
+      const others = [
+        ...suggestions.map((value) => {
+          return quickReplyItem(
+            refreshAction('line', { ...query, route: value }, `查詢 ${value} 路線`, value),
+          )
+        }),
+        ...items.slice(0, -1),
+      ]
       await event.reply({
         type: 'text',
         text,

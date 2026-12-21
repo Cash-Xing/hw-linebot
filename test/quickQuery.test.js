@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseQuickQuery } from '../utils/quickQuery.js'
+import { isHelpRequest, parseQuickQuery } from '../utils/quickQuery.js'
 
 test('一句話查詢：地名在前或在後都可以', () => {
   assert.deepEqual(parseQuickQuery('台北101 停車場'), { kind: 'parking', place: '台北101' })
@@ -39,4 +39,24 @@ test('沒有關鍵字時不是查詢', () => {
   assert.equal(parseQuickQuery('你好'), null)
   assert.equal(parseQuickQuery('謝謝'), null)
   assert.equal(parseQuickQuery(''), null)
+})
+
+test('使用說明的觸發文字', () => {
+  for (const text of [
+    '說明',
+    '使用說明',
+    '怎麼用',
+    '如何使用',
+    '怎麼查？',
+    'help',
+    'HELP',
+    '功能',
+    '?',
+    '？',
+  ]) {
+    assert.equal(isHelpRequest(text), true, text)
+  }
+  for (const text of ['說明書', '台北101 停車場', '307', '你好', '']) {
+    assert.equal(isHelpRequest(text), false, text)
+  }
 })

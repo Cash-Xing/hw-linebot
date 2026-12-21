@@ -6,6 +6,7 @@ import { cached } from '../utils/cached.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
 import { hourlyPrice } from '../utils/parkingFee.js'
+import { spacesTrend } from '../utils/spacesTrend.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
 import { hasStreetData } from './street.js'
 import {
@@ -112,10 +113,7 @@ const cities = [
         return hasCarSpaces(value) ? toPlace(value, value.ADDRESS) : null
       })
     }, PLACES_CACHE_MS),
-    loadSpaces: cached(
-      async () => toSpaces(await fetchNtpc(NTPC_SPACES_URL, toSpace)),
-      SPACES_CACHE_MS,
-    ),
+    fetchSpaces: async () => toSpaces(await fetchNtpc(NTPC_SPACES_URL, toSpace)),
   },
   {
     name: '臺北市',
@@ -129,12 +127,44 @@ const cities = [
         return toPlace(value, address)
       })
     }, PLACES_CACHE_MS),
-    loadSpaces: cached(async () => {
+    fetchSpaces: async () => {
       const rows = await fetchTaipei(TPE_SPACES_URL, ['ID', 'AVAILABLECAR'])
       return toSpaces(rows.map(toSpace).filter(Boolean))
-    }, SPACES_CACHE_MS),
+    },
   },
 ]
+
+// ---- 空位變化（雙北）：記住最近一段時間的剩餘車位，算出例如「25 分鐘內少了 30 格」 ----
+// 只存在記憶體，伺服器重新啟動（例如 Render 休眠後）要重新累積，至少要 10 分鐘的資料才顯示
+const TREND_WINDOW_MS = 30 * 60 * 1000
+const TREND_MIN_MS = 10 * 60 * 1000
+// 每隔這麼久才存一份，控制記憶體用量（1 分鐘就更新一次，全部存會太多）
+const TREND_SAVE_MS = 4 * 60 * 1000
+// 伺服器醒著時，每隔這麼久在背景抓一次剩餘車位，就算沒人查詢也能累積變化
+export const TREND_POLL_MS = 5 * 60 * 1000
+
+for (const city of cities) {
+  city.history = []
+  city.loadSpaces = cached(async () => {
+    const spaces = await city.fetchSpaces()
+    const last = city.history.at(-1)
+    if (!last || spaces.at - last.at >= TREND_SAVE_MS) {
+      city.history.push(spaces)
+      // 只留下算變化用得到的部分
+      while (spaces.at - city.history[0].at > TREND_WINDOW_MS + TREND_SAVE_MS) city.history.shift()
+    }
+    return spaces
+  }, SPACES_CACHE_MS)
+}
+
+// 用來比較的舊資料：30 分鐘內最舊、而且至少 10 分鐘前的那一份；沒有就回傳 null
+const pastSpaces = (city, now) => {
+  return (
+    city.history.find(
+      (saved) => now - saved.at <= TREND_WINDOW_MS && now - saved.at >= TREND_MIN_MS,
+    ) ?? null
+  )
+}
 
 // 先載入停車場基本資料，讓第一次查詢不用等太久
 for (const city of cities) {
@@ -157,11 +187,19 @@ const loadCity = async (city) => {
       return { at: null, byId: new Map() }
     }),
   ])
-  return places.map((place) => ({
-    ...place,
-    availableCar: spaces.byId.get(place.id) ?? null,
-    spacesAt: spaces.at,
-  }))
+  const past = spaces.at ? pastSpaces(city, spaces.at) : null
+  const minutes = past ? Math.round((spaces.at - past.at) / 60000) : 0
+  return places.map((place) => {
+    const availableCar = spaces.byId.get(place.id) ?? null
+    return {
+      ...place,
+      availableCar,
+      spacesAt: spaces.at,
+      trend: past
+        ? spacesTrend(availableCar, past.byId.get(place.id), place.totalCar, minutes)
+        : null,
+    }
+  })
 }
 
 // ---- 雙北以外：交通部 TDX（每次查詢約 2 次呼叫：附近停車場、這些停車場的剩餘車位） ----

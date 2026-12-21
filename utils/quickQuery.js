@@ -29,6 +29,11 @@ const tidy = (text) => {
   return text.replace(/\s+/g, ' ').trim().replace(PREFIX, '').replace(SUFFIX, '').trim()
 }
 
+// 想看使用說明的訊息，例如「說明」「怎麼用」「help」
+const HELP =
+  /^(使用)?(說明|教學)$|^(怎麼|如何)(用|使用|查詢?)[?？]?$|^(help|幫助|功能|指令)$|^[?？]$/i
+export const isHelpRequest = (input) => HELP.test((input ?? '').trim())
+
 export const parseQuickQuery = (input) => {
   const text = (input ?? '').trim()
   for (const [keyword, kind] of KEYWORDS) {

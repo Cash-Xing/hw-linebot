@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeRoute, parseRouteQuery } from '../utils/routeQuery.js'
+import { isSafeRouteName, normalizeRoute, parseRouteQuery } from '../utils/routeQuery.js'
 
 test('只有路線名稱：直接查路線', () => {
   for (const [text, route] of [
@@ -50,4 +50,13 @@ test('不是路線查詢', () => {
   ]) {
     assert.equal(parseRouteQuery(text), null, text)
   }
+})
+
+test('按鈕資料裡的路線名稱：可以有括號與中文，不能有引號', () => {
+  assert.equal(isSafeRouteName('307莒光'), true)
+  assert.equal(isSafeRouteName('300(副)'), true)
+  assert.equal(isSafeRouteName('紅25'), true)
+  assert.equal(isSafeRouteName("307' or 1"), false)
+  assert.equal(isSafeRouteName(''), false)
+  assert.equal(isSafeRouteName('一二三四五六七八九十一二三'), false)
 })

@@ -53,7 +53,8 @@ test('指定路線的按鈕資料：路線名稱統一寫法，格式不對就�
   // 直接查路線一定要有路線名稱
   assert.equal(parseRefresh('action=line&lat=25&lng=121&line=307').location.route, '307')
   assert.equal(parseRefresh('action=line&lat=25&lng=121'), null)
-  assert.equal(parseRefresh('action=line&lat=25&lng=121&line=台北'), null)
+  assert.equal(parseRefresh("action=line&lat=25&lng=121&line=307'"), null)
+  assert.equal(parseRefresh('action=line&lat=25&lng=121&line=307莒光').location.route, '307莒光')
 })
 
 test('路線詳細的按鈕資料', () => {

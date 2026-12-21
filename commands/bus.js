@@ -5,7 +5,7 @@ import { cached } from '../utils/cached.js'
 import { altText } from '../utils/format.js'
 import { etaText, todayTimes } from '../utils/busPosition.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
-import { isRouteName, normalizeRoute } from '../utils/routeQuery.js'
+import { isSafeRouteName, normalizeRoute } from '../utils/routeQuery.js'
 import templateBus from '../templates/bus.js'
 import {
   anyOfFilter,
@@ -379,7 +379,7 @@ const loadTdxRouteStops = async (area, name, options) => {
   const key = `${area}|${name}`
   const saved = tdxRouteStopsCache.get(key)
   if (saved) return saved
-  if (!isRouteName(name)) return []
+  if (!isSafeRouteName(name)) return []
   const routes = await tdxGet(
     busPath('StopOfRoute', area),
     { $filter: `RouteName/Zh_tw eq '${name}'`, $select: 'RouteUID,Stops' },
@@ -477,7 +477,7 @@ const loadTdxRouteByName = async (area, name, options) => {
   const saved = tdxRouteEtaCache.get(key)
   if (saved) return saved
   // 名稱已經檢查過格式（沒有引號），還是再確認一次，避免被插入其他查詢條件
-  if (!isRouteName(name)) return { at: Date.now(), stopIds: new Set(), byStop: new Map() }
+  if (!isSafeRouteName(name)) return { at: Date.now(), stopIds: new Set(), byStop: new Map() }
   const records = await tdxGet(
     busPath('EstimatedTimeOfArrival', area),
     {
@@ -672,6 +672,47 @@ export const findRouteStops = async (query) => {
   return { stops: [first, other].filter(Boolean).map((candidate) => candidate.params), error }
 }
 
+// 找不到路線時，名稱相近的路線（數字部分相同），例如找「307」時建議「307莒光」、找「25」時建議「紅25」
+// 雙北只建議 3 公里內有站的路線；雙北以外用該縣市的路線清單（每天 1 次呼叫，查公車時也會用到）
+const MAX_SUGGESTIONS = 4
+const routeNumber = (name) => /\d+/.exec(name)?.[0] ?? null
+
+export const suggestRoutes = async (query, name) => {
+  const number = routeNumber(name)
+  if (!number) return []
+  const isSimilar = (candidate) => candidate !== name && routeNumber(candidate) === number
+  const { latitude, longitude } = query
+  const names = new Set()
+
+  const results = await Promise.allSettled(cities.map((city) => city.loadStops()))
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue
+    const network = result.value
+    const ids = new Set(
+      [...network.routes.values()]
+        .filter((route) => isSimilar(normalizeRoute(route.name)))
+        .map((route) => route.id),
+    )
+    if (ids.size === 0) continue
+    for (const stop of network.stops) {
+      if (!ids.has(stop.routeId)) continue
+      if (distance(stop.lat, stop.lng, latitude, longitude, 'K') > LINE_KM) continue
+      names.add(normalizeRoute(network.routes.get(stop.routeId).name))
+    }
+  }
+  if (query.city && !DOUBLE_TAIPEI.includes(query.city) && hasTdxKey()) {
+    const routes = await loadTdxRoutes(query.city).catch(() => new Map())
+    for (const route of routes.values()) {
+      const candidate = normalizeRoute(route.name)
+      if (isSimilar(candidate)) names.add(candidate)
+    }
+  }
+  return [...names]
+    .filter(isSafeRouteName)
+    .sort((a, b) => a.length - b.length || a.localeCompare(b, 'zh-TW'))
+    .slice(0, MAX_SUGGESTIONS)
+}
+
 // 這個縣市的市區公車有沒有這條路線（資料都有快取，接著查詢時不用再抓）；查不到時當作沒有
 const hasCityRoute = async (city, name) => {
   try {
@@ -808,12 +849,41 @@ export default async (event, query = event.message) => {
       // 有資料抓不到時，查不到可能只是少了那部分資料，不要說附近沒有站牌
       if (cityError) {
         await event.reply(tdxUnavailableText('雙北以外的公車資料', cityError))
-      } else if (routeName && routeError) {
-        await event.reply(tdxUnavailableText(`${routeName} 的路線資料`, routeError))
       } else if (routeName) {
-        await event.reply(
-          emptyReply(`附近 ${radius} 公里內沒有經過 ${routeName} 的站牌`, query, radius),
-        )
+        // 建議名稱相近的路線，點了直接查
+        const suggestions = await suggestRoutes(query, routeName)
+        const items = suggestions.map((name) => {
+          return quickReplyItem(
+            refreshAction('bus', { ...query, route: name }, `查詢附近經過 ${name} 的站牌`, name),
+          )
+        })
+        if (radius < EXPAND_KM) {
+          items.push(
+            quickReplyItem(
+              refreshAction(
+                'bus',
+                { ...query, radius: EXPAND_KM },
+                `擴大到 ${EXPAND_KM} 公里查詢`,
+                `擴大到 ${EXPAND_KM} 公里`,
+              ),
+            ),
+          )
+        }
+        // 有資料抓不到時，查不到可能只是少了那部分資料；仍然附上抓得到的相近路線
+        let text
+        if (routeError) {
+          text = tdxUnavailableText(`${routeName} 的路線資料`, routeError)
+          if (suggestions.length > 0) text += `\n要找的是不是：${suggestions.join('、')}？`
+        } else {
+          const hint = suggestions.length > 0 ? `，要找的是不是：${suggestions.join('、')}？` : ''
+          const partial = networks.length < cities.length ? '部分公車資料暫時無法取得，目前' : ''
+          text = `${partial}附近 ${radius} 公里內沒有經過 ${routeName} 的站牌${hint}`
+        }
+        await event.reply({
+          type: 'text',
+          text,
+          ...(items.length > 0 ? { quickReply: { items } } : {}),
+        })
       } else if (networks.length < cities.length) {
         await event.reply('部分公車資料暫時無法取得，請稍後再試')
       } else {

@@ -3,7 +3,7 @@
 // city 是 TDX 縣市代碼；r 是查詢半徑（公里）；sort 是停車場的排序方式；line 是指定的公車路線
 // 後面四個都可省略
 import { CITY_CODES } from './tdx.js'
-import { isRouteName, normalizeRoute } from './routeQuery.js'
+import { isSafeRouteName, normalizeRoute } from './routeQuery.js'
 
 // parking 汽車停車場、bus 公車、street 路邊停車格、line 直接查某條公車路線（一定要有 line）
 const ACTIONS = ['parking', 'bus', 'street', 'line']
@@ -53,9 +53,9 @@ export const parseRefresh = (data) => {
   // 半徑與排序也只接受固定的值
   const radius = RADII.includes(Number(params.get('r'))) ? Number(params.get('r')) : null
   const sort = SORTS.includes(params.get('sort')) ? params.get('sort') : null
-  // 路線名稱只接受常見的格式（也會放進 TDX 的查詢條件）
+  // 路線名稱只接受文字、數字、括號（也會放進 TDX 的查詢條件）
   const line = params.get('line')
-  const route = line && isRouteName(line) ? normalizeRoute(line) : null
+  const route = line && isSafeRouteName(line) ? normalizeRoute(line) : null
   if (action === 'line' && !route) return null
   return { action, location: { latitude, longitude, city, radius, sort, route } }
 }
