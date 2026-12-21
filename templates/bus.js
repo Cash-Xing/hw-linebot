@@ -1,9 +1,9 @@
 import { formatDistanceWalk, formatTime } from '../utils/format.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
 import tdxCredit from './tdxCredit.js'
+import { cardHeader, panel, THEMES } from './theme.js'
 
-// 和圖文選單右邊的顏色一致
-export const THEME = '#FB8C00'
+const THEME = THEMES.bus
 
 // 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）；
 // 沒有班次的路線（尚未發車、末班已過等）用淺灰色，和在路上的班次區分
@@ -51,8 +51,8 @@ const busRow = (bus) => {
         size: 'sm',
         flex: 3,
         wrap: true,
-        // 沒有班次的路線文字淡一點
-        color: bus.status ? '#9E9E9E' : '#111111',
+        // 在路上的路線用主題色，沒有班次的路線文字淡一點
+        color: bus.status ? '#9E9E9E' : THEME.main,
       },
       {
         type: 'text',
@@ -88,27 +88,19 @@ export default (value, { location, etaAt }) => {
 
   return {
     type: 'bubble',
-    header: {
-      type: 'box',
-      layout: 'vertical',
-      backgroundColor: THEME,
-      paddingTop: '10px',
-      paddingBottom: '10px',
-      contents: [
-        {
-          type: 'text',
-          text: `公車站牌・${formatDistanceWalk(value.distance)}`,
-          color: '#FFFFFF',
-          size: 'sm',
-          weight: 'bold',
-        },
-      ],
-    },
+    header: cardHeader(THEME, '公車站牌', formatDistanceWalk(value.distance)),
     body: {
       type: 'box',
       layout: 'vertical',
       contents: [
-        { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true },
+        {
+          type: 'text',
+          text: value.name,
+          weight: 'bold',
+          size: 'lg',
+          wrap: true,
+          color: '#212121',
+        },
         ...(subtitle
           ? [
               {
@@ -121,8 +113,7 @@ export default (value, { location, etaAt }) => {
               },
             ]
           : []),
-        { type: 'separator', margin: 'md' },
-        { type: 'box', layout: 'vertical', margin: 'md', spacing: 'md', contents: buses },
+        panel(THEME, buses, { margin: 'md', spacing: 'md' }),
         {
           type: 'text',
           // 提示可以點路線
@@ -152,7 +143,7 @@ export default (value, { location, etaAt }) => {
         {
           type: 'button',
           style: 'primary',
-          color: THEME,
+          color: THEME.main,
           height: 'sm',
           action: refreshAction('bus', location, '重新整理附近公車'),
         },

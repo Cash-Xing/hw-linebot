@@ -1,67 +1,128 @@
-// 產生圖文選單圖片 richmenu/richmenu.png（2500 x 843，左右各一格）
-// 圖示來自 Bootstrap Icons（MIT 授權），文字使用 Windows 內建的微軟正黑體
+// 產生圖文選單圖片 richmenu/richmenu.png（2500 x 843，左右各一格），
+// 以及卡片標頭用的小圖示 public/icons/parking.png、bus.png（192 x 192）
+// 插畫是用 Canva 產生的（richmenu/art/），文字使用 Windows 內建的微軟正黑體
 // 用法：node scripts/build-richmenu-image.js
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
 
-const OUTPUT = fileURLToPath(new URL('../richmenu/richmenu.png', import.meta.url))
-const ICONS = fileURLToPath(new URL('../node_modules/bootstrap-icons/icons/', import.meta.url))
+const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 
 const WIDTH = 2500
 const HEIGHT = 843
 const CELL = WIDTH / 2
 
-// 文字要和 scripts/setup-richmenu.js 的按鈕一致
+// 文字要和 scripts/setup-richmenu.js 的按鈕一致；顏色和卡片標頭一致
 const cells = [
-  { icon: 'car-front-fill', label: '查詢附近汽車停車場', color: '#5C6BC0' },
-  { icon: 'bus-front-fill', label: '查詢附近公車', color: '#FB8C00' },
+  {
+    art: 'parking',
+    label: '查詢附近汽車停車場',
+    subtitle: '即時空位・收費・營業時間',
+    colors: ['#7986CB', '#3F51B5'],
+  },
+  {
+    art: 'bus',
+    label: '查詢附近公車',
+    subtitle: '到站時間・路線動態',
+    colors: ['#FFB74D', '#F57C00'],
+  },
 ]
 
-// 取出 Bootstrap Icons SVG 裡的圖形（原始大小是 16 x 16）
-const iconShapes = (name) => {
-  const svg = readFileSync(`${ICONS}${name}.svg`, 'utf8')
-  return svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
+// 插畫原圖是 1024 x 1024，圖案大約在中間 880 x 880 的範圍
+// 圖文選單的卡片留多一點邊（MENU_CROP），小圖示裁緊一點讓圖案大一些（ICON_CROP）
+const ART_SIZE = 1024
+const MENU_CROP = { x: 22, y: 7, size: 980 }
+const ICON_CROP = { x: 72, y: 57, size: 880 }
+const artData = (name) => {
+  const png = readFileSync(path(`../richmenu/art/${name}.png`))
+  return `data:image/png;base64,${png.toString('base64')}`
 }
 
-const ICON_SIZE = 170
-const CIRCLE_R = 150
-const CIRCLE_Y = 293
-const LABEL_Y = 640
-const FONT_SIZE = 76
+// 把插畫裁成正方形，畫在 (x, y)、邊長 size 的位置
+const artImage = (name, x, y, size, crop) => {
+  const scale = size / crop.size
+  return `<image href="${artData(name)}" width="${ART_SIZE * scale}" height="${ART_SIZE * scale}"
+    x="${x - crop.x * scale}" y="${y - crop.y * scale}" />`
+}
 
-const cellSvg = ({ icon, label, color }, index) => {
+const CARD = 440
+const CARD_Y = 70
+const CARD_RADIUS = 80
+const LABEL_Y = 655
+const LABEL_SIZE = 84
+const SUBTITLE_Y = 750
+const SUBTITLE_SIZE = 46
+
+const cellSvg = ({ art, label, subtitle, colors }, index) => {
   const x = index * CELL
   const cx = x + CELL / 2
-  const scale = ICON_SIZE / 16
+  const cardX = cx - CARD / 2
   return `
-    <rect x="${x}" y="0" width="${CELL}" height="${HEIGHT}" fill="${color}" />
-    <circle cx="${cx}" cy="${CIRCLE_Y}" r="${CIRCLE_R}" fill="#FFFFFF" />
-    <g fill="${color}" transform="translate(${cx - ICON_SIZE / 2} ${CIRCLE_Y - ICON_SIZE / 2}) scale(${scale})">
-      ${iconShapes(icon)}
+    <defs>
+      <linearGradient id="bg${index}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="${colors[0]}" />
+        <stop offset="1" stop-color="${colors[1]}" />
+      </linearGradient>
+      <clipPath id="card${index}">
+        <rect x="${cardX}" y="${CARD_Y}" width="${CARD}" height="${CARD}" rx="${CARD_RADIUS}" />
+      </clipPath>
+      <clipPath id="cell${index}">
+        <rect x="${x}" y="0" width="${CELL}" height="${HEIGHT}" />
+      </clipPath>
+    </defs>
+    <rect x="${x}" y="0" width="${CELL}" height="${HEIGHT}" fill="url(#bg${index})" />
+    <g clip-path="url(#cell${index})" fill="#FFFFFF">
+      <circle cx="${x + CELL - 60}" cy="40" r="330" opacity="0.08" />
+      <circle cx="${x + 90}" cy="${HEIGHT - 20}" r="230" opacity="0.07" />
+      <circle cx="${x + 230}" cy="150" r="46" opacity="0.10" />
     </g>
-    <text x="${cx}" y="${LABEL_Y}" fill="#FFFFFF" font-size="${FONT_SIZE}" text-anchor="middle"
-      font-family="Microsoft JhengHei, sans-serif" font-weight="bold" letter-spacing="4">${label}</text>`
+    <rect x="${cardX}" y="${CARD_Y}" width="${CARD}" height="${CARD}" rx="${CARD_RADIUS}"
+      fill="#FEFEFE" filter="url(#shadow)" />
+    <g clip-path="url(#card${index})">${artImage(art, cardX, CARD_Y, CARD, MENU_CROP)}</g>
+    <text x="${cx}" y="${LABEL_Y}" fill="#FFFFFF" font-size="${LABEL_SIZE}" text-anchor="middle"
+      font-family="Microsoft JhengHei, sans-serif" font-weight="bold" letter-spacing="6">${label}</text>
+    <text x="${cx}" y="${SUBTITLE_Y}" fill="#FFFFFF" fill-opacity="0.85" font-size="${SUBTITLE_SIZE}"
+      text-anchor="middle" font-family="Microsoft JhengHei, sans-serif" letter-spacing="3">${subtitle}</text>`
 }
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.22" />
+    </filter>
+  </defs>
   ${cells.map(cellSvg).join('\n')}
+  <rect x="${CELL - 1}" y="0" width="2" height="${HEIGHT}" fill="#FFFFFF" opacity="0.35" />
 </svg>`
 
 const fontFiles = ['C:/Windows/Fonts/msjh.ttc', 'C:/Windows/Fonts/msjhbd.ttc'].filter((file) =>
   existsSync(file),
 )
+const render = (source) => {
+  return new Resvg(source, {
+    fitTo: { mode: 'original' },
+    font: {
+      fontFiles,
+      loadSystemFonts: fontFiles.length === 0,
+      defaultFontFamily: 'Microsoft JhengHei',
+    },
+  })
+    .render()
+    .asPng()
+}
 
-const png = new Resvg(svg, {
-  fitTo: { mode: 'original' },
-  font: {
-    fontFiles,
-    loadSystemFonts: fontFiles.length === 0,
-    defaultFontFamily: 'Microsoft JhengHei',
-  },
-})
-  .render()
-  .asPng()
+const menuPath = path('../richmenu/richmenu.png')
+const menu = render(svg)
+writeFileSync(menuPath, menu)
+console.log(`已產生 ${menuPath}（${WIDTH} x ${HEIGHT}，${(menu.length / 1024).toFixed(0)} KB）`)
 
-writeFileSync(OUTPUT, png)
-console.log(`已產生 ${OUTPUT}（${WIDTH} x ${HEIGHT}，${(png.length / 1024).toFixed(0)} KB）`)
+// 卡片標頭的小圖示：LINE 會從 GitHub 上的網址讀取（見 utils/icons.js），改了要 push 才會生效
+const ICON = 192
+for (const { art } of cells) {
+  const iconPath = path(`../public/icons/${art}.png`)
+  const icon = render(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON}" height="${ICON}">${artImage(art, 0, 0, ICON, ICON_CROP)}</svg>`,
+  )
+  writeFileSync(iconPath, icon)
+  console.log(`已產生 ${iconPath}（${ICON} x ${ICON}，${(icon.length / 1024).toFixed(0)} KB）`)
+}

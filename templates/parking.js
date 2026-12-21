@@ -2,9 +2,9 @@ import { formatDistanceDrive, formatServiceTime, formatTime } from '../utils/for
 import { summarizeFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
 import tdxCredit from './tdxCredit.js'
+import { cardHeader, panel, THEMES } from './theme.js'
 
-// 和圖文選單左邊的顏色一致
-const THEME = '#5C6BC0'
+const THEME = THEMES.parking
 
 // 車位狀態：文字、文字顏色、標籤底色
 const STATUS = {
@@ -48,8 +48,8 @@ const row = (label, text) => {
     layout: 'baseline',
     spacing: 'sm',
     contents: [
-      { type: 'text', text: label, color: '#aaaaaa', size: 'sm', flex: 2 },
-      { type: 'text', text, wrap: true, color: '#666666', size: 'sm', flex: 6 },
+      { type: 'text', text: label, color: '#9E9E9E', size: 'sm', flex: 2 },
+      { type: 'text', text, wrap: true, color: '#424242', size: 'sm', flex: 6 },
     ],
   }
 }
@@ -114,7 +114,7 @@ export default (value, query, kind = 'parking') => {
   const hours = formatServiceTime(value.hours)
 
   const body = [
-    { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true },
+    { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true, color: '#212121' },
     { ...spacesBlock(value, status, kind), margin: 'md' },
     {
       type: 'box',
@@ -123,17 +123,15 @@ export default (value, query, kind = 'parking') => {
       spacing: 'sm',
       contents: [pill(status), ...(value.charging ? [pill(CHARGING)] : []), { type: 'filler' }],
     },
-    {
-      type: 'box',
-      layout: 'vertical',
-      margin: 'lg',
-      spacing: 'sm',
-      contents: [
+    panel(
+      THEME,
+      [
         row(fee.label, fee.text),
         ...(hours ? [row('營業', hours)] : []),
         row(KINDS[kind].addressLabel, value.address || '未提供'),
       ],
-    },
+      { margin: 'lg' },
+    ),
   ]
   if (value.availableCar !== null && value.spacesAt) {
     body.push({
@@ -148,23 +146,8 @@ export default (value, query, kind = 'parking') => {
 
   return {
     type: 'bubble',
-    header: {
-      type: 'box',
-      layout: 'vertical',
-      backgroundColor: THEME,
-      paddingTop: '10px',
-      paddingBottom: '10px',
-      contents: [
-        {
-          type: 'text',
-          // 停車場是開車去的，顯示開車時間
-          text: `${KINDS[kind].title}・${formatDistanceDrive(value.distance)}`,
-          color: '#FFFFFF',
-          size: 'sm',
-          weight: 'bold',
-        },
-      ],
-    },
+    // 停車場是開車去的，顯示開車時間
+    header: cardHeader(THEME, KINDS[kind].title, formatDistanceDrive(value.distance)),
     body: { type: 'box', layout: 'vertical', contents: body },
     footer: {
       type: 'box',
@@ -180,7 +163,7 @@ export default (value, query, kind = 'parking') => {
         {
           type: 'button',
           style: 'primary',
-          color: THEME,
+          color: THEME.main,
           height: 'sm',
           action: {
             type: 'uri',

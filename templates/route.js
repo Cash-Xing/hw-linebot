@@ -1,7 +1,10 @@
 import { formatTime } from '../utils/format.js'
 import { routeAction } from '../utils/refresh.js'
-import { etaPill, THEME } from './bus.js'
+import { etaPill } from './bus.js'
 import tdxCredit from './tdxCredit.js'
+import { cardHeader, panel, THEMES } from './theme.js'
+
+const THEME = THEMES.bus
 
 // 路線詳細：使用者所在的站之前的幾站與之後的幾站，標出公車的位置
 // value 是 { route, destination, headline, rows, hiddenBefore, at, source }
@@ -14,7 +17,7 @@ const stopRow = (row) => {
     alignItems: 'center',
     paddingAll: '4px',
     cornerRadius: 'md',
-    ...(row.isCurrent ? { backgroundColor: '#FFF3E0' } : {}),
+    ...(row.isCurrent ? { backgroundColor: '#FFFFFF' } : {}),
     contents: [
       // 公車正在開往這一站
       { type: 'text', text: row.hasBus ? '🚌' : '・', size: 'sm', flex: 0, color: '#BBBBBB' },
@@ -46,17 +49,7 @@ export default (value, params) => {
 
   return {
     type: 'bubble',
-    header: {
-      type: 'box',
-      layout: 'vertical',
-      backgroundColor: THEME,
-      paddingTop: '10px',
-      paddingBottom: '10px',
-      contents: [
-        { type: 'text', text: '路線詳細', color: '#FFFFFF', size: 'xs' },
-        { type: 'text', text: title, color: '#FFFFFF', size: 'md', weight: 'bold', wrap: true },
-      ],
-    },
+    header: cardHeader(THEME, title, '路線詳細'),
     body: {
       type: 'box',
       layout: 'vertical',
@@ -80,8 +73,7 @@ export default (value, params) => {
               },
             ]
           : []),
-        { type: 'separator', margin: 'md' },
-        { type: 'box', layout: 'vertical', margin: 'md', spacing: 'xs', contents: rows },
+        panel(THEME, rows, { margin: 'md', spacing: 'xs', paddingAll: '8px' }),
         {
           type: 'text',
           text: `到站時間更新於 ${formatTime(value.at)}・🚌 是公車正在開往的站`,
@@ -100,7 +92,7 @@ export default (value, params) => {
         {
           type: 'button',
           style: 'primary',
-          color: THEME,
+          color: THEME.main,
           height: 'sm',
           action: routeAction(params, `重新整理 ${title}`, '重新整理'),
         },
