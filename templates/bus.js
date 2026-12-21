@@ -1,5 +1,6 @@
 import { formatDistance, formatTime } from '../utils/format.js'
 import { refreshAction } from '../utils/refresh.js'
+import tdxCredit from './tdxCredit.js'
 
 // 和圖文選單右邊的顏色一致
 const THEME = '#FB8C00'
@@ -61,7 +62,7 @@ const busRow = (bus) => {
 }
 
 // location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的抓取時間
-export default (value, { latitude, longitude, etaAt }) => {
+export default (value, { location, etaAt }) => {
   const subtitle = [value.address, value.count > 0 ? `共 ${value.count} 班車在路上` : '']
     .filter(Boolean)
     .join('・')
@@ -123,6 +124,7 @@ export default (value, { latitude, longitude, etaAt }) => {
           color: '#aaaaaa',
           margin: 'lg',
         },
+        ...(value.source === 'tdx' ? [tdxCredit()] : []),
       ],
     },
     footer: {
@@ -145,7 +147,7 @@ export default (value, { latitude, longitude, etaAt }) => {
           style: 'primary',
           color: THEME,
           height: 'sm',
-          action: refreshAction('bus', { latitude, longitude }, '重新整理附近公車'),
+          action: refreshAction('bus', location, '重新整理附近公車'),
         },
       ],
     },

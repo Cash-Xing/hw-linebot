@@ -5,6 +5,17 @@ import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
+import {
+  boundsFilter,
+  anyOfFilter,
+  cellBounds,
+  cityName,
+  createCache,
+  DOUBLE_TAIPEI,
+  hasTdxKey,
+  tdxGet,
+  TdxUnavailableError,
+} from '../utils/tdx.js'
 
 // 停車場的座標是 TWD97 (TM2) 平面座標，要先轉成經緯度才能算距離
 proj4.defs(
@@ -26,7 +37,7 @@ const PAGE_SIZE = 1000
 // 停車場基本資料很少變動，快取一天；剩餘車位約每分鐘更新，快取 1 分鐘
 const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
 const SPACES_CACHE_MS = 60 * 1000
-// 只顯示這個距離內的停車場；資料只有臺北市與新北市，在其他縣市查詢時不會回傳很遠的結果
+// 只顯示這個距離內的停車場
 const NEARBY_KM = 3
 const SHOW_PLACES = 5
 
@@ -132,6 +143,129 @@ const loadCity = async (city) => {
   }))
 }
 
+// ---- 雙北以外：交通部 TDX（每次查詢約 2 次呼叫：附近停車場、這些停車場的剩餘車位） ----
+// 停車場基本資料以約 2 公里的格子快取一天；剩餘車位每座停車場快取 1 分鐘
+const tdxPlacesCache = createCache(PLACES_CACHE_MS)
+const tdxSpacesCache = createCache(SPACES_CACHE_MS, 5000)
+// 只查最近的這幾座停車場的剩餘車位，控制條件長度與資料量
+const TDX_SPACES_LIMIT = 20
+// TDX 有提供即時剩餘車位的縣市（其他縣市只有基本資料，顯示「無即時資料」）
+const TDX_SPACES_CITIES = [
+  'Taipei',
+  'Taoyuan',
+  'Taichung',
+  'Tainan',
+  'Kaohsiung',
+  'Keelung',
+  'ChanghuaCounty',
+  'YunlinCounty',
+  'PingtungCounty',
+  'YilanCounty',
+  'HualienCounty',
+  'KinmenCounty',
+]
+
+// 臺中市的名稱是「東區-民營-Lalaport(南館)P」這種格式，整理成「Lalaport(南館)停車場」
+const tidyName = (name) => {
+  const match = /^[^-]{1,4}區-[^-]{1,6}-(.+?)P$/.exec(name)
+  return match ? `${match[1]}停車場` : name
+}
+
+const loadTdxPlaces = async (city, location) => {
+  const bounds = cellBounds(location, NEARBY_KM)
+  const key = `${city}:${bounds.key}`
+  const saved = tdxPlacesCache.get(key)
+  if (saved) return saved
+
+  const data = await tdxGet(`/v1/Parking/OffStreet/CarPark/City/${city}`, {
+    $filter: boundsFilter('CarParkPosition', bounds),
+    $select: 'CarParkID,CarParkName,CarParkPosition,Address,FareDescription',
+  })
+  const places = (data.CarParks ?? [])
+    .filter((value) => value.CarParkPosition?.PositionLat && value.CarParkName?.Zh_tw)
+    // 沒有即時車位的縣市判斷不出有沒有汽車位，先用名稱略過機車停車場
+    .filter(
+      (value) => !/機車/.test(value.CarParkName.Zh_tw) || /汽車/.test(value.CarParkName.Zh_tw),
+    )
+    .map((value) => ({
+      id: value.CarParkID,
+      name: tidyName(value.CarParkName.Zh_tw),
+      address: value.Address ?? '',
+      payment: value.FareDescription ?? '',
+      // 總車位要從剩餘車位資料取得；沒有即時資料的停車場不知道總車位
+      totalCar: null,
+      lat: value.CarParkPosition.PositionLat,
+      lng: value.CarParkPosition.PositionLon,
+      source: 'tdx',
+    }))
+  tdxPlacesCache.set(key, places)
+  return places
+}
+
+// 補上剩餘車位（汽車位，SpaceType 1）；沒有汽車位的停車場（機車專用）標記為 noCar
+const addTdxSpaces = async (city, places) => {
+  if (!TDX_SPACES_CITIES.includes(city)) return places
+  const missing = places.filter((place) => tdxSpacesCache.get(place.id) === undefined)
+  if (missing.length > 0) {
+    const data = await tdxGet(`/v1/Parking/OffStreet/ParkingAvailability/City/${city}`, {
+      $filter: anyOfFilter(
+        'CarParkID',
+        missing.map((place) => place.id),
+      ),
+      $select: 'CarParkID,Availabilities',
+    })
+    const at = Date.now()
+    const byId = new Map(
+      (data.ParkingAvailabilities ?? []).map((value) => [value.CarParkID, value]),
+    )
+    for (const place of missing) {
+      const car = byId.get(place.id)?.Availabilities?.find((space) => space.SpaceType === 1)
+      tdxSpacesCache.set(
+        place.id,
+        car
+          ? {
+              at,
+              totalCar: car.NumberOfSpaces,
+              availableCar: car.AvailableSpaces >= 0 ? car.AvailableSpaces : null,
+            }
+          : { at: null, totalCar: null, availableCar: null },
+      )
+    }
+  }
+  return places.map((place) => {
+    const spaces = tdxSpacesCache.get(place.id)
+    if (!spaces?.at) return place
+    return {
+      ...place,
+      totalCar: spaces.totalCar,
+      availableCar: spaces.availableCar,
+      spacesAt: spaces.at,
+      noCar: spaces.totalCar === 0,
+    }
+  })
+}
+
+const loadTdxCity = async (city, location) => {
+  const { latitude, longitude } = location
+  const nearby = (await loadTdxPlaces(city, location))
+    .map((place) => ({
+      ...place,
+      availableCar: null,
+      spacesAt: null,
+      distance: distance(place.lat, place.lng, latitude, longitude, 'K'),
+    }))
+    .filter((place) => place.distance <= NEARBY_KM)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, TDX_SPACES_LIMIT)
+  // 剩餘車位抓不到時，仍然列出停車場（顯示「無即時資料」）
+  const withSpaces = await addTdxSpaces(city, nearby).catch((error) => {
+    console.error(`${cityName(city)}即時車位資料抓取失敗`, error.message)
+    return nearby
+  })
+  // 略過機車專用的停車場
+  return withSpaces.filter((place) => !place.noCar)
+}
+
 const isFull = (place) => place.availableCar !== null && Number(place.availableCar) === 0
 
 // 通知與聊天列表的預覽文字，例如「板橋車站地下停車場 剩 318 格、市民廣場地下停車場 已滿」
@@ -148,23 +282,34 @@ const summary = (places) => {
     .join('、')
 }
 
-// location 預設是使用者傳的位置訊息
+// location 是 { latitude, longitude, city }；city 是 TDX 縣市代碼，雙北以外才會用到
 export default async (event, location = event.message) => {
   try {
-    const results = await Promise.allSettled(cities.map(loadCity))
+    const { latitude, longitude } = location
+    const tdxCity =
+      location.city && !DOUBLE_TAIPEI.includes(location.city) && hasTdxKey() ? location.city : null
+
+    // 雙北的資料一律查（在雙北邊界附近也找得到）；雙北以外再加上該縣市的 TDX 資料
+    const sources = [
+      ...cities.map((city) => ({ name: city.name, load: () => loadCity(city) })),
+      ...(tdxCity
+        ? [{ name: cityName(tdxCity), tdx: true, load: () => loadTdxCity(tdxCity, location) }]
+        : []),
+    ]
+    const results = await Promise.allSettled(sources.map((source) => source.load()))
     results.forEach((result, i) => {
       if (result.status === 'rejected') {
-        console.error(`${cities[i].name}停車場資料抓取失敗`, result.reason?.message)
+        console.error(`${sources[i].name}停車場資料抓取失敗`, result.reason?.message)
       }
     })
     const loaded = results.filter((result) => result.status === 'fulfilled')
+    const tdxFailed = sources.some((source, i) => source.tdx && results[i].status === 'rejected')
 
     if (loaded.length === 0) {
       await event.reply('停車場資料暫時無法取得，請稍後再試')
       return
     }
 
-    const { latitude, longitude } = location
     const nearest = loaded
       .flatMap((result) => result.value)
       .map((place) => ({
@@ -176,15 +321,24 @@ export default async (event, location = event.message) => {
       .sort((a, b) => isFull(a) - isFull(b) || a.distance - b.distance)
       .slice(0, SHOW_PLACES)
 
-    // 有城市的資料抓不到時，查不到可能只是少了那個城市的資料，不要說附近沒有停車場
-    if (nearest.length === 0 && loaded.length < cities.length) {
+    // 有資料抓不到時，查不到可能只是少了那部分資料，不要說附近沒有停車場
+    if (nearest.length === 0 && tdxFailed) {
+      const reason = results.find((result) => result.reason instanceof TdxUnavailableError)
+        ? '（查詢的人比較多，或本月的免費額度已用完）'
+        : ''
+      await event.reply(`雙北以外的停車場資料暫時查不到${reason}，請稍後再試`)
+      return
+    }
+    if (nearest.length === 0 && loaded.length < sources.length) {
       await event.reply('部分停車場資料暫時無法取得，請稍後再試')
       return
     }
 
     if (nearest.length === 0) {
       await event.reply(
-        `附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供臺北市與新北市的停車場資料）`,
+        hasTdxKey()
+          ? `附近 ${NEARBY_KM} 公里內查無汽車停車場`
+          : `附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供臺北市與新北市的停車場資料）`,
       )
       return
     }
@@ -194,7 +348,7 @@ export default async (event, location = event.message) => {
       altText: altText(`附近停車場：${summary(nearest)}`),
       contents: {
         type: 'carousel',
-        contents: nearest.map((place) => templateParking(place, { latitude, longitude })),
+        contents: nearest.map((place) => templateParking(place, location)),
       },
     })
   } catch (error) {

@@ -8,13 +8,13 @@ const waiting = new Map()
 const LAST_LOCATION_MS = 24 * 60 * 60 * 1000
 const lastLocations = new Map()
 
-export const rememberLocation = (userId, { latitude, longitude }) => {
+export const rememberLocation = (userId, { latitude, longitude, city }) => {
   const now = Date.now()
   // 順便清掉過期的位置，避免越存越多
   for (const [id, saved] of lastLocations) {
     if (now - saved.time >= LAST_LOCATION_MS) lastLocations.delete(id)
   }
-  lastLocations.set(userId, { location: { latitude, longitude }, time: now })
+  lastLocations.set(userId, { location: { latitude, longitude, city }, time: now })
 }
 
 const lastLocation = (userId) => {

@@ -23,14 +23,22 @@ const vehicleBefore = (text, index) => {
   return nearest
 }
 
+// [寫法, 換算成每小時的倍數]；其他縣市常寫「15元/半小時」「每小時新台幣50元」
+const PRICE_PATTERNS = [
+  [/計時\s*[:：]?\s*(\d[\d,]*)\s*元(?!\s*\/\s*半)/g, 1],
+  [/(\d[\d,]*)\s*元\s*\/\s*小?時/g, 1],
+  [/(\d[\d,]*)\s*元\s*\/\s*半小?時/g, 2],
+  [/每小時\s*(?:新[臺台]幣)?\s*(\d[\d,]*)\s*元/g, 1],
+  [/每半小?時\s*(?:新[臺台]幣)?\s*(\d[\d,]*)\s*元/g, 2],
+]
+
 const hourlyPrices = (text) => {
   const prices = new Set()
-  const patterns = [/計時\s*[:：]?\s*(\d[\d,]*)\s*元/g, /(\d[\d,]*)\s*元\s*\/\s*小?時/g]
-  for (const pattern of patterns) {
+  for (const [pattern, times] of PRICE_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       const vehicle = vehicleBefore(text, match.index)
       if (vehicle === null || CAR_VEHICLES.includes(vehicle)) {
-        prices.add(Number(match[1].replace(/,/g, '')))
+        prices.add(Number(match[1].replace(/,/g, '')) * times)
       }
     }
   }
@@ -44,6 +52,8 @@ export const summarizeFee = (payment) => {
   // 統一全形分號，並拿掉括號裡的補充說明（例如「（含大型重型機車）」會干擾車種判斷）
   const text = payment
     .replace(/；/g, ';')
+    // 「大型重型機車」可以停汽車位，不要被當成機車
+    .replace(/大型重型機車|重型機車/g, '重機')
     .replace(/[（(][^（）()]*[）)]/g, '')
     .replace(/\s+/g, ' ')
     .trim()

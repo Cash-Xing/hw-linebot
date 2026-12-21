@@ -1,6 +1,7 @@
 import { formatDistance, formatTime } from '../utils/format.js'
 import { summarizeFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
+import tdxCredit from './tdxCredit.js'
 
 // 和圖文選單左邊的顏色一致
 const THEME = '#5C6BC0'
@@ -79,7 +80,7 @@ const spacesBlock = (value, status) => {
       },
       {
         type: 'text',
-        text: total >= available ? `格空位 / 共 ${total} 格` : '格空位',
+        text: total > 0 && total >= available ? `格空位 / 共 ${total} 格` : '格空位',
         size: 'sm',
         color: '#666666',
       },
@@ -118,6 +119,7 @@ export default (value, location) => {
       margin: 'lg',
     })
   }
+  if (value.source === 'tdx') body.push(tdxCredit())
 
   return {
     type: 'bubble',

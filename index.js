@@ -10,6 +10,7 @@ import {
   takeLocationRequest,
 } from './utils/locationRequest.js'
 import { parseRefresh } from './utils/refresh.js'
+import { detectCity } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
 
@@ -63,8 +64,13 @@ const searchPlace = async (event, kind, text) => {
       return
     }
     takeLocationRequest(event.source.userId)
-    const { latitude, longitude, label } = place
-    runQuery(event, kind, { latitude, longitude }, `以「${label}」附近查詢\n${OSM_ATTRIBUTION}`)
+    const { latitude, longitude, label, city } = place
+    runQuery(
+      event,
+      kind,
+      { latitude, longitude, city },
+      `以「${label}」附近查詢\n${OSM_ATTRIBUTION}`,
+    )
   } catch (error) {
     // 地名查詢服務出錯或暫停使用時，仍然可以傳送位置查詢
     console.error('地名查詢失敗', error.response?.status ?? error.message)
@@ -91,8 +97,9 @@ bot.on('message', (event) => {
   } else if (event.message.type === 'location') {
     const request = takeLocationRequest(event.source.userId)
     if (request) {
-      const { latitude, longitude } = event.message
-      runQuery(event, request, { latitude, longitude })
+      // 從位置訊息的地址判斷縣市，雙北以外要改查 TDX 的資料
+      const { latitude, longitude, address } = event.message
+      runQuery(event, request, { latitude, longitude, city: detectCity(address) })
     } else {
       // 沒有先選擇查詢項目（或已逾時）就傳位置
       askQueryType(event)

@@ -1,10 +1,11 @@
 // 卡片上的「重新整理」按鈕：postback 資料裡帶著當初查詢的位置，按下後不用再傳一次位置
-// 資料格式：action=bus&lat=25.047800&lng=121.517000
+// 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung（city 是 TDX 縣市代碼，可省略）
+import { CITY_CODES } from './tdx.js'
 
 const ACTIONS = ['parking', 'bus']
 
 // 產生按鈕的 postback action；displayText 會以使用者的名義顯示在聊天室
-export const refreshAction = (action, { latitude, longitude }, displayText) => {
+export const refreshAction = (action, { latitude, longitude, city }, displayText) => {
   return {
     type: 'postback',
     label: '重新整理',
@@ -13,6 +14,7 @@ export const refreshAction = (action, { latitude, longitude }, displayText) => {
       action,
       lat: latitude.toFixed(6),
       lng: longitude.toFixed(6),
+      ...(city ? { city } : {}),
     }).toString(),
   }
 }
@@ -31,5 +33,7 @@ export const parseRefresh = (data) => {
   const longitude = Number(lng)
   if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null
 
-  return { action, location: { latitude, longitude } }
+  // 縣市只接受已知的代碼，不認得就當作沒有
+  const city = CITY_CODES.includes(params.get('city')) ? params.get('city') : null
+  return { action, location: { latitude, longitude, city } }
 }

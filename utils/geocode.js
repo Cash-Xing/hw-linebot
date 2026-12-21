@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { detectCity } from './tdx.js'
 
 // 把使用者輸入的地名轉成座標，使用 OpenStreetMap 的 Nominatim（免費、不用金鑰）
 // 必須遵守使用規範：https://operations.osmfoundation.org/policies/nominatim/
@@ -68,10 +69,12 @@ const search = async (query) => {
     latitude: Number(place.lat),
     longitude: Number(place.lon),
     label: area && area !== name ? `${name}（${area}）` : name,
+    // TDX 縣市代碼，用來查雙北以外的資料
+    city: detectCity(address.city ?? address.county ?? place.display_name),
   }
 }
 
-// 回傳 { latitude, longitude, label }，找不到時回傳 null；服務出錯時拋出錯誤
+// 回傳 { latitude, longitude, label, city }，找不到時回傳 null；服務出錯時拋出錯誤
 export const geocode = async (text) => {
   const query = text.trim().replace(/\s+/g, ' ')
   const saved = cache.get(query)
