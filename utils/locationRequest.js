@@ -17,22 +17,31 @@ export const rememberLocation = (userId, { latitude, longitude, city }) => {
   lastLocations.set(userId, { location: { latitude, longitude, city }, time: now })
 }
 
-const lastLocation = (userId) => {
+// 記住使用者接下來傳的位置（或地名）是要查哪一種資料（例如 parking、bus）
+// extra 是查詢的其他條件，例如 { route: '307' }
+export const expectLocation = (userId, kind, extra = {}) => {
+  waiting.set(userId, { kind, route: extra.route ?? null, time: Date.now() })
+}
+
+export const lastLocation = (userId) => {
   const saved = lastLocations.get(userId)
   return saved && Date.now() - saved.time < LAST_LOCATION_MS ? saved.location : null
 }
 
-// 請使用者傳送位置，並記住他是要查哪一種資料（例如 parking、bus）
-export const askLocation = async (event, kind, text) => {
+// 請使用者傳送位置
+export const askLocation = async (event, kind, text, extra = {}) => {
   try {
-    waiting.set(event.source.userId, { kind, time: Date.now() })
+    expectLocation(event.source.userId, kind, extra)
     const items = [{ type: 'action', action: { type: 'location', label: '傳送位置' } }]
     // 24 小時內查過的話，多一個按鈕直接用上次的位置查詢，不用再開地圖
     const location = lastLocation(event.source.userId)
     if (location) {
       items.push({
         type: 'action',
-        action: { ...refreshAction(kind, location, '用上次的位置查詢'), label: '用上次的位置' },
+        action: {
+          ...refreshAction(kind, { ...location, ...extra }, '用上次的位置查詢'),
+          label: '用上次的位置',
+        },
       })
     }
     await event.reply({ type: 'text', text, quickReply: { items } })
@@ -41,17 +50,21 @@ export const askLocation = async (event, kind, text) => {
   }
 }
 
-// 查看這位使用者是否正在等待傳位置（不清除等待狀態），用來判斷輸入的文字是不是地名
-export const peekLocationRequest = (userId) => {
-  const request = waiting.get(userId)
-  return request && Date.now() - request.time < WAIT_MS ? request.kind : null
+// 回傳 { kind, route }；沒有或已過期就回傳 null
+const validRequest = (request) => {
+  return request && Date.now() - request.time < WAIT_MS
+    ? { kind: request.kind, route: request.route }
+    : null
 }
 
-// 取得這位使用者在傳位置前是在查哪一種資料；沒有或已過期就回傳 null，並清除等待狀態
+// 查看這位使用者是否正在等待傳位置（不清除等待狀態），用來判斷輸入的文字是不是地名
+export const peekLocationRequest = (userId) => validRequest(waiting.get(userId))
+
+// 取得這位使用者在傳位置前是在查什麼，並清除等待狀態
 export const takeLocationRequest = (userId) => {
   const request = waiting.get(userId)
   waiting.delete(userId)
-  return request && Date.now() - request.time < WAIT_MS ? request.kind : null
+  return validRequest(request)
 }
 
 // 不知道使用者要查什麼時，請他先選擇查詢項目

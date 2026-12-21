@@ -5,6 +5,7 @@ import { cached } from '../utils/cached.js'
 import { altText } from '../utils/format.js'
 import { etaText, todayTimes } from '../utils/busPosition.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
+import { isRouteName, normalizeRoute } from '../utils/routeQuery.js'
 import templateBus from '../templates/bus.js'
 import {
   anyOfFilter,
@@ -272,7 +273,9 @@ const mergePlaces = (networks) => {
         })
       }
       // 方向用站位資料的：新北市到站資料的 goback 在夜間常是 2、3 這類狀態值，不是方向
-      byLocation.get(stop.locationId).stops.push({ city, id: stop.id, goBack: stop.goBack })
+      byLocation
+        .get(stop.locationId)
+        .stops.push({ city, id: stop.id, goBack: stop.goBack, routeId: stop.routeId })
     }
   }
   return [...byLocation.values()]
@@ -335,6 +338,13 @@ const loadTdxPlaces = async (area, location, radius) => {
     },
     tdxOptions(area),
   )
+  const places = groupStations(area, stops)
+  tdxPlacesCache.set(key, places)
+  return places
+}
+
+// TDX 的站位整理成站牌：同一個站（StationID）的各個站位合併成一個站牌
+const groupStations = (area, stops) => {
   const byStation = new Map()
   for (const stop of stops) {
     if (!stop.StopPosition?.PositionLat || !stop.StopName?.Zh_tw) continue
@@ -359,8 +369,27 @@ const loadTdxPlaces = async (area, location, radius) => {
     if (same) same.stops.push(...station.stops)
     else places.push(station)
   }
-  tdxPlacesCache.set(key, places)
   return places
+}
+
+// 某條路線（用名稱）經過的站位，指定路線查詢用：比下載附近所有站牌省很多 TDX 額度
+// 1 次呼叫，每天更新；回傳和 Stop 資料相同格式的站位（沒有地址）
+const tdxRouteStopsCache = createCache(STOP_CACHE_MS, 200)
+const loadTdxRouteStops = async (area, name, options) => {
+  const key = `${area}|${name}`
+  const saved = tdxRouteStopsCache.get(key)
+  if (saved) return saved
+  if (!isRouteName(name)) return []
+  const routes = await tdxGet(
+    busPath('StopOfRoute', area),
+    { $filter: `RouteName/Zh_tw eq '${name}'`, $select: 'RouteUID,Stops' },
+    options,
+  )
+  const byId = new Map()
+  for (const stop of routes.flatMap((route) => route.Stops ?? [])) byId.set(stop.StopUID, stop)
+  const stops = [...byId.values()]
+  tdxRouteStopsCache.set(key, stops)
+  return stops
 }
 
 const isSameStop = (a, b) => {
@@ -438,6 +467,43 @@ const loadTdxEta = async (area, stopIds) => {
     if (bus) byStop.get(record.StopUID)?.push(bus)
   }
   for (const [id, buses] of byStop) tdxEtaCache.set(id, { at, buses })
+}
+
+// 某條路線（用名稱，例如「300」）在這個縣市各站位的到站時間：指定路線查詢用，1 次呼叫
+// 回傳 { at, stopIds: 經過的站位, byStop: 站位 ID → [bus] }
+// 同一份資料也存進路線詳細的快取，接著看路線詳細時不用再查
+const loadTdxRouteByName = async (area, name, options) => {
+  const key = `${area}|name|${name}`
+  const saved = tdxRouteEtaCache.get(key)
+  if (saved) return saved
+  // 名稱已經檢查過格式（沒有引號），還是再確認一次，避免被插入其他查詢條件
+  if (!isRouteName(name)) return { at: Date.now(), stopIds: new Set(), byStop: new Map() }
+  const records = await tdxGet(
+    busPath('EstimatedTimeOfArrival', area),
+    {
+      $filter: `RouteName/Zh_tw eq '${name}'`,
+      $select:
+        'StopUID,StopName,StopSequence,RouteUID,RouteName,SubRouteUID,Direction,EstimateTime,StopStatus',
+    },
+    options,
+  )
+  const at = Date.now()
+  const byStop = new Map()
+  const byRoute = new Map()
+  for (const record of records) {
+    const bus = toTdxBus(record)
+    if (bus) {
+      if (!byStop.has(record.StopUID)) byStop.set(record.StopUID, [])
+      byStop.get(record.StopUID).push(bus)
+    }
+    const routeKey = `${area}|${record.RouteUID}|${record.Direction === 1 ? 1 : 0}`
+    if (!byRoute.has(routeKey)) byRoute.set(routeKey, [])
+    byRoute.get(routeKey).push(record)
+  }
+  for (const [routeKey, list] of byRoute) tdxRouteEtaCache.set(routeKey, { at, records: list })
+  const result = { at, stopIds: new Set(records.map((record) => record.StopUID)), byStop }
+  tdxRouteEtaCache.set(key, result)
+  return result
 }
 
 // ---- 路線詳細：某條路線某個方向依序經過的站，以及各站的到站時間 ----
@@ -524,6 +590,103 @@ export const loadRouteDetail = async ({ area, route, dir, stop, sub }) => {
   }
 }
 
+// ---- 直接查路線（例如輸入「307」）：找離使用者最近、經過這條路線的站 ----
+export const LINE_KM = 3
+
+// query 是 { latitude, longitude, city, route }
+// 回傳 { stops, error }：stops 是 [{ area, route, dir, stop, sub }]，最近的在前面，
+// 最多 2 個（另一個方向最近的站）；error 是抓不到資料的原因（有的話）
+export const findRouteStops = async (query) => {
+  const name = normalizeRoute(query.route)
+  const { latitude, longitude } = query
+  const candidates = []
+  const add = (params, lat, lng) => {
+    const km = distance(lat, lng, latitude, longitude, 'K')
+    if (km <= LINE_KM && ['0', '1'].includes(params.dir)) candidates.push({ params, km })
+  }
+  let error = null
+
+  // 雙北：站位資料本身就有路線，不用另外查
+  const results = await Promise.allSettled(cities.map((city) => city.loadStops()))
+  results.forEach((result, i) => {
+    if (result.status !== 'fulfilled') {
+      error = result.reason
+      return
+    }
+    const network = result.value
+    const ids = new Set(
+      [...network.routes.values()]
+        .filter((route) => normalizeRoute(route.name) === name)
+        .map((route) => route.id),
+    )
+    for (const stop of network.stops) {
+      if (!ids.has(stop.routeId)) continue
+      add(
+        { area: cities[i].key, route: stop.routeId, dir: stop.goBack, stop: stop.id },
+        stop.lat,
+        stop.lng,
+      )
+    }
+  })
+
+  // 雙北以外的市區公車，再來是公路客運；前面找到了就不再查，省 TDX 額度
+  const tdxAreas =
+    query.city && hasTdxKey()
+      ? [...(DOUBLE_TAIPEI.includes(query.city) ? [] : [query.city]), 'InterCity']
+      : []
+  for (const area of tdxAreas) {
+    if (candidates.length > 0) break
+    try {
+      // 使用者指定要查的路線，公路客運也可以等一下名額
+      const options = { priority: area === 'InterCity' ? 'extra' : 'core' }
+      const [stops, eta] = await Promise.all([
+        loadTdxRouteStops(area, name, options),
+        loadTdxRouteByName(area, name, options),
+      ])
+      for (const stop of stops) {
+        const { PositionLat: lat, PositionLon: lng } = stop.StopPosition ?? {}
+        if (!lat) continue
+        for (const bus of eta.byStop.get(stop.StopUID) ?? []) {
+          const params = {
+            area,
+            route: bus.routeId,
+            dir: bus.goBack,
+            stop: stop.StopUID,
+            sub: bus.subRouteId,
+          }
+          add(params, lat, lng)
+        }
+      }
+    } catch (reason) {
+      const label = area === 'InterCity' ? '公路客運' : cityName(area)
+      console.error(`${label}路線資料抓取失敗`, reason.message)
+      error = reason
+    }
+  }
+
+  candidates.sort((a, b) => a.km - b.km)
+  const first = candidates[0]
+  if (!first) return { stops: [], error }
+  // 另一個方向最近的站（環狀線只有一個方向）
+  const other = candidates.find((candidate) => candidate.params.dir !== first.params.dir)
+  return { stops: [first, other].filter(Boolean).map((candidate) => candidate.params), error }
+}
+
+// 這個縣市的市區公車有沒有這條路線（資料都有快取，接著查詢時不用再抓）；查不到時當作沒有
+const hasCityRoute = async (city, name) => {
+  try {
+    if (!DOUBLE_TAIPEI.includes(city)) {
+      return (await loadTdxRouteStops(city, name, tdxOptions(city))).length > 0
+    }
+    const networks = await Promise.all(cities.map((value) => value.loadStops()))
+    return networks.some((network) => {
+      return [...network.routes.values()].some((route) => normalizeRoute(route.name) === name)
+    })
+  } catch {
+    return false
+  }
+}
+
 // ---- 查詢附近公車 ----
 
 // 查不到時的回覆；還能擴大範圍時多一個「擴大到 3 公里」按鈕
@@ -553,19 +716,42 @@ const unique = (buses, keyOf) => {
 export default async (event, query = event.message) => {
   try {
     const { latitude, longitude } = query
-    const radius = query.radius ?? NEARBY_KM
+    // 指定路線時（例如「台北101 307」）只列出經過這條路線的站牌；站牌比較少，預設找 3 公里內
+    const routeName = query.route ? normalizeRoute(query.route) : null
+    const defaultRadius = routeName ? EXPAND_KM : NEARBY_KM
+    const radius = query.radius ?? defaultRadius
     // 雙北的到站資料和站牌資料同時開始抓（快取中就不會重抓），伺服器剛啟動時少等幾秒
     prefetchBus()
     // 雙北以外加上該縣市的市區公車；知道縣市（在臺灣）時再加上公路客運
-    const tdxAreas =
+    let tdxAreas =
       query.city && hasTdxKey()
         ? [...(DOUBLE_TAIPEI.includes(query.city) ? [] : [query.city]), 'InterCity']
         : []
+    // 指定的路線是市區公車時，不用再查公路客運，省 TDX 額度
+    if (
+      routeName &&
+      tdxAreas.includes('InterCity') &&
+      (await hasCityRoute(query.city, routeName))
+    ) {
+      tdxAreas = tdxAreas.filter((area) => area !== 'InterCity')
+    }
 
     // 雙北的站牌一律查（在雙北邊界附近也找得到）
-    const [taipeiResults, tdxResults] = await Promise.all([
+    const [taipeiResults, tdxResults, routeResults] = await Promise.all([
       Promise.allSettled(cities.map((city) => city.loadStops())),
-      Promise.allSettled(tdxAreas.map((area) => loadTdxPlaces(area, query, radius))),
+      Promise.allSettled(
+        tdxAreas.map(async (area) => {
+          if (!routeName) return loadTdxPlaces(area, query, radius)
+          const stops = await loadTdxRouteStops(area, routeName, tdxOptions(area))
+          return groupStations(area, stops)
+        }),
+      ),
+      // TDX 的站牌資料沒有路線，用這條路線的到站資料判斷哪些站位有經過
+      Promise.allSettled(
+        routeName
+          ? tdxAreas.map((area) => loadTdxRouteByName(area, routeName, tdxOptions(area)))
+          : [],
+      ),
     ])
     const networks = []
     taipeiResults.forEach((result, i) => {
@@ -588,6 +774,19 @@ export default async (event, query = event.message) => {
       }
     })
 
+    const routeEtaByArea = new Map()
+    let routeError = null
+    routeResults.forEach((result, i) => {
+      if (result.status === 'fulfilled') routeEtaByArea.set(tdxAreas[i], result.value)
+      else routeError = result.reason
+    })
+    const routesByCity = new Map(networks.map(({ city, network }) => [city, network.routes]))
+    const servesRoute = (stop) => {
+      if (!routeName) return true
+      if (stop.area) return routeEtaByArea.get(stop.area)?.stopIds.has(stop.id) ?? false
+      return normalizeRoute(routesByCity.get(stop.city)?.get(stop.routeId)?.name) === routeName
+    }
+
     const nearby = (places) => {
       return places
         .map((place) => {
@@ -600,6 +799,8 @@ export default async (event, query = event.message) => {
       ...[...tdxPlaces].filter(([area]) => area !== 'InterCity').flatMap(([, places]) => places),
     ])
     const nearest = attachIntercity(local, nearby(tdxPlaces.get('InterCity') ?? []))
+      .map((place) => ({ ...place, stops: place.stops.filter(servesRoute) }))
+      .filter((place) => place.stops.length > 0)
       .sort((a, b) => a.distance - b.distance)
       .slice(0, SHOW_STOPS)
 
@@ -607,6 +808,12 @@ export default async (event, query = event.message) => {
       // 有資料抓不到時，查不到可能只是少了那部分資料，不要說附近沒有站牌
       if (cityError) {
         await event.reply(tdxUnavailableText('雙北以外的公車資料', cityError))
+      } else if (routeName && routeError) {
+        await event.reply(tdxUnavailableText(`${routeName} 的路線資料`, routeError))
+      } else if (routeName) {
+        await event.reply(
+          emptyReply(`附近 ${radius} 公里內沒有經過 ${routeName} 的站牌`, query, radius),
+        )
       } else if (networks.length < cities.length) {
         await event.reply('部分公車資料暫時無法取得，請稍後再試')
       } else {
@@ -636,7 +843,11 @@ export default async (event, query = event.message) => {
         neededAreas.map(async (area) => {
           const ids = stopsOf((s) => s.area === area).map((s) => s.id)
           try {
-            const [routes] = await Promise.all([loadTdxRoutes(area), loadTdxEta(area, ids)])
+            // 指定路線時，到站時間前面已經抓好了
+            const [routes] = await Promise.all([
+              loadTdxRoutes(area),
+              routeName ? null : loadTdxEta(area, ids),
+            ])
             return [area, routes]
           } catch (error) {
             const name = area === 'InterCity' ? '公路客運' : cityName(area)
@@ -648,11 +859,15 @@ export default async (event, query = event.message) => {
     ])
     const etaByCity = new Map(etaEntries)
     const routesByArea = new Map(areaEntries)
-    const routesByCity = new Map(networks.map(({ city, network }) => [city, network.routes]))
 
     // 每個站位的 { at, buses }；抓不到的回傳 null
     const etaOf = (stop) => {
-      if (stop.area) return routesByArea.get(stop.area) ? (tdxEtaCache.get(stop.id) ?? null) : null
+      if (stop.area) {
+        if (!routesByArea.get(stop.area)) return null
+        if (!routeName) return tdxEtaCache.get(stop.id) ?? null
+        const eta = routeEtaByArea.get(stop.area)
+        return eta ? { at: eta.at, buses: eta.byStop.get(stop.id) ?? [] } : null
+      }
       const eta = etaByCity.get(stop.city)
       return eta ? { at: eta.at, buses: eta.byStop.get(stop.id) ?? [] } : null
     }
@@ -669,7 +884,7 @@ export default async (event, query = event.message) => {
     const etaAt = Math.min(...usedEtas.map((eta) => eta.at))
 
     const stops = nearest.map((place) => {
-      const routes = place.stops.flatMap((stop) => {
+      const allRoutes = place.stops.flatMap((stop) => {
         const eta = etaOf(stop)
         if (!eta) return []
         // 扣掉抓取後經過的時間
@@ -691,6 +906,11 @@ export default async (event, query = event.message) => {
           }
         })
       })
+
+      // 指定路線時只留這條路線（同一個站位可能還有其他路線的到站資料）
+      const routes = routeName
+        ? allRoutes.filter((bus) => normalizeRoute(bus.route) === routeName)
+        : allRoutes
 
       // 在路上的班次照到站時間排；略過已經離站的
       const running = unique(
@@ -721,13 +941,16 @@ export default async (event, query = event.message) => {
 
     const cards = {
       type: 'flex',
-      altText: altText(`附近公車：${summary(stops)}`),
+      altText: altText(`附近${routeName ? ` ${routeName} ` : ''}公車：${summary(stops)}`),
       contents: {
         type: 'carousel',
         contents: stops.map((value) => templateBus(value, { location: query, etaAt })),
       },
     }
-    await event.reply(radius !== NEARBY_KM ? [`查詢範圍：附近 ${radius} 公里內`, cards] : cards)
+    let note = null
+    if (routeName) note = `只列出附近 ${radius} 公里內經過 ${routeName} 的站牌`
+    else if (radius !== NEARBY_KM) note = `查詢範圍：附近 ${radius} 公里內`
+    await event.reply(note ? [note, cards] : cards)
   } catch (error) {
     console.error(error)
   }

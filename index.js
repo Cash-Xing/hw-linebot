@@ -3,10 +3,12 @@ import linebot from 'linebot'
 import commandParking, { prefetchParking } from './commands/parking.js'
 import commandBus, { prefetchBus } from './commands/bus.js'
 import commandStreet from './commands/street.js'
-import commandRoute from './commands/route.js'
+import commandRoute, { commandLine } from './commands/route.js'
 import {
   askLocation,
   askQueryType,
+  expectLocation,
+  lastLocation,
   peekLocationRequest,
   rememberLocation,
   takeLocationRequest,
@@ -16,6 +18,7 @@ import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
 import { parseQuickQuery } from './utils/quickQuery.js'
+import { parseRouteQuery } from './utils/routeQuery.js'
 
 const bot = linebot({
   channelId: process.env.CHANNEL_ID,
@@ -28,13 +31,19 @@ const bot = linebot({
 const verify = bot.verify.bind(bot)
 bot.verify = (rawBody, signature) => typeof signature === 'string' && verify(rawBody, signature)
 
-const commands = { parking: commandParking, bus: commandBus, street: commandStreet }
+// line 是直接查某條公車路線（例如輸入「307」）
+const commands = {
+  parking: commandParking,
+  bus: commandBus,
+  street: commandStreet,
+  line: commandLine,
+}
 const prompts = {
   parking: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的汽車停車場',
   bus: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的公車站牌',
   street: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的路邊停車格',
 }
-const prefetch = { parking: prefetchParking, bus: prefetchBus, street: () => {} }
+const prefetch = { parking: prefetchParking, bus: prefetchBus, street: () => {}, line: prefetchBus }
 
 // 先顯示載入中動畫、記住這次的位置，再查詢
 // note 是要放在查詢結果前面的說明文字（用地名查詢時，說明找到的是哪個地點）
@@ -48,12 +57,14 @@ const runQuery = (event, kind, location, note) => {
 }
 
 // 使用者在等待傳位置時輸入文字，當作地名查詢
-const searchPlace = async (event, kind, text) => {
+// extra 是查詢的其他條件，例如 { route: '307' }
+const searchPlace = async (event, kind, text, extra = {}) => {
   if (text.length > MAX_QUERY_LENGTH) {
     await askLocation(
       event,
       kind,
       `地名太長了，請輸入 ${MAX_QUERY_LENGTH} 字以內的地名，或傳送你的位置`,
+      extra,
     )
     return
   }
@@ -65,6 +76,7 @@ const searchPlace = async (event, kind, text) => {
         event,
         kind,
         `找不到「${text}」，請換個說法（例如：車站、地標、路名），或傳送你的位置`,
+        extra,
       )
       return
     }
@@ -73,14 +85,44 @@ const searchPlace = async (event, kind, text) => {
     runQuery(
       event,
       kind,
-      { latitude, longitude, city },
+      { latitude, longitude, city, route: extra.route },
       `以「${label}」附近查詢\n${OSM_ATTRIBUTION}`,
     )
   } catch (error) {
     // 地名查詢服務出錯或暫停使用時，仍然可以傳送位置查詢
     console.error('地名查詢失敗', error.response?.status ?? error.message)
-    await askLocation(event, kind, '地名查詢暫時無法使用，請傳送你的位置').catch(() => {})
+    await askLocation(event, kind, '地名查詢暫時無法使用，請傳送你的位置', extra).catch(() => {})
   }
+}
+
+// 指定公車路線：「台北101 307」查台北101 附近經過 307 的站牌；
+// 只有「307」時用上次的位置直接看路線詳細，沒有上次的位置就請使用者傳位置
+const searchRoute = (event, { route, place }) => {
+  const userId = event.source.userId
+  if (place) {
+    takeLocationRequest(userId)
+    searchPlace(event, 'bus', place, { route })
+    return
+  }
+  const location = lastLocation(userId)
+  if (location) {
+    // 位置可能已經不是現在的位置，接下來傳位置的話用新的位置再查一次
+    expectLocation(userId, 'line', { route })
+    runQuery(
+      event,
+      'line',
+      { ...location, route, offerLocation: true },
+      `用你上次查詢的位置，找最近的 ${route} 站牌`,
+    )
+    return
+  }
+  askLocation(
+    event,
+    'line',
+    `請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找最近的 ${route} 站牌`,
+    { route },
+  )
+  prefetchBus()
 }
 
 bot.on('message', (event) => {
@@ -95,6 +137,12 @@ bot.on('message', (event) => {
       askLocation(event, 'bus', prompts.bus)
       prefetchBus()
     } else if (text) {
+      // 指定公車路線，例如「307」「台北101 307」
+      const line = parseRouteQuery(text)
+      if (line) {
+        searchRoute(event, line)
+        return
+      }
       // 一句話查詢，例如「台北101 停車場」；只有關鍵字（例如「公車」）時請使用者傳位置
       const quick = parseQuickQuery(text)
       if (quick?.place) {
@@ -108,15 +156,20 @@ bot.on('message', (event) => {
         return
       }
       // 輸入查詢指令後打的字當作地名；沒有在等待傳位置時不理會
-      const kind = peekLocationRequest(event.source.userId)
-      if (kind) searchPlace(event, kind, text)
+      const request = peekLocationRequest(event.source.userId)
+      if (request) searchPlace(event, request.kind, text, { route: request.route })
     }
   } else if (event.message.type === 'location') {
     const request = takeLocationRequest(event.source.userId)
     if (request) {
       // 從位置訊息的地址判斷縣市，雙北以外要改查 TDX 的資料
       const { latitude, longitude, address } = event.message
-      runQuery(event, request, { latitude, longitude, city: detectCity(address) })
+      runQuery(event, request.kind, {
+        latitude,
+        longitude,
+        city: detectCity(address),
+        route: request.route,
+      })
     } else {
       // 沒有先選擇查詢項目（或已逾時）就傳位置
       askQueryType(event)

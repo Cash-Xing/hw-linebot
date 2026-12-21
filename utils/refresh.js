@@ -1,18 +1,20 @@
 // 卡片上的「重新整理」等按鈕：postback 資料裡帶著當初查詢的位置，按下後不用再傳一次位置
-// 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung&r=3&sort=cheap
-// city 是 TDX 縣市代碼；r 是查詢半徑（公里）；sort 是停車場的排序方式；後面三個都可省略
+// 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung&r=3&sort=cheap&line=307
+// city 是 TDX 縣市代碼；r 是查詢半徑（公里）；sort 是停車場的排序方式；line 是指定的公車路線
+// 後面四個都可省略
 import { CITY_CODES } from './tdx.js'
+import { isRouteName, normalizeRoute } from './routeQuery.js'
 
-// parking 汽車停車場、bus 公車、street 路邊停車格
-const ACTIONS = ['parking', 'bus', 'street']
+// parking 汽車停車場、bus 公車、street 路邊停車格、line 直接查某條公車路線（一定要有 line）
+const ACTIONS = ['parking', 'bus', 'street', 'line']
 export const RADII = [1, 3, 5]
 // cheap 最便宜、available 只看有空位；沒有就是照距離
 export const SORTS = ['cheap', 'available']
 
 // 產生按鈕的 postback action；displayText 會以使用者的名義顯示在聊天室
-// query 是 { latitude, longitude, city, radius, sort }
+// query 是 { latitude, longitude, city, radius, sort, route }
 export const refreshAction = (action, query, displayText, label = '重新整理') => {
-  const { latitude, longitude, city, radius, sort } = query
+  const { latitude, longitude, city, radius, sort, route } = query
   return {
     type: 'postback',
     label,
@@ -24,6 +26,7 @@ export const refreshAction = (action, query, displayText, label = '重新整理'
       ...(city ? { city } : {}),
       ...(radius ? { r: String(radius) } : {}),
       ...(sort ? { sort } : {}),
+      ...(route ? { line: route } : {}),
     }).toString(),
   }
 }
@@ -50,7 +53,11 @@ export const parseRefresh = (data) => {
   // 半徑與排序也只接受固定的值
   const radius = RADII.includes(Number(params.get('r'))) ? Number(params.get('r')) : null
   const sort = SORTS.includes(params.get('sort')) ? params.get('sort') : null
-  return { action, location: { latitude, longitude, city, radius, sort } }
+  // 路線名稱只接受常見的格式（也會放進 TDX 的查詢條件）
+  const line = params.get('line')
+  const route = line && isRouteName(line) ? normalizeRoute(line) : null
+  if (action === 'line' && !route) return null
+  return { action, location: { latitude, longitude, city, radius, sort, route } }
 }
 
 // ---- 公車卡片上點路線：看這條路線的詳細 ----

@@ -9,6 +9,7 @@ test('按鈕資料可以還原成原本的查詢', () => {
     city: 'Taichung',
     radius: 5,
     sort: 'cheap',
+    route: null,
   }
   const action = refreshAction('parking', query, '重新整理')
   assert.equal(
@@ -27,6 +28,7 @@ test('沒有縣市、半徑、排序時省略', () => {
     city: null,
     radius: null,
     sort: null,
+    route: null,
   })
 })
 
@@ -40,6 +42,18 @@ test('被竄改的按鈕資料：格式不對就忽略，不認得的值當作�
   assert.equal(location.city, null)
   assert.equal(location.radius, null)
   assert.equal(location.sort, null)
+})
+
+test('指定路線的按鈕資料：路線名稱統一寫法，格式不對就忽略', () => {
+  const query = { latitude: 25.0339, longitude: 121.5645, route: '紅25' }
+  const action = refreshAction('bus', query, '重新整理')
+  assert.equal(parseRefresh(action.data).location.route, '紅25')
+  assert.equal(parseRefresh('action=bus&lat=25&lng=121&line=r25').location.route, 'R25')
+  assert.equal(parseRefresh("action=bus&lat=25&lng=121&line=307' or 1").location.route, null)
+  // 直接查路線一定要有路線名稱
+  assert.equal(parseRefresh('action=line&lat=25&lng=121&line=307').location.route, '307')
+  assert.equal(parseRefresh('action=line&lat=25&lng=121'), null)
+  assert.equal(parseRefresh('action=line&lat=25&lng=121&line=台北'), null)
 })
 
 test('路線詳細的按鈕資料', () => {
