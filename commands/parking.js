@@ -1,25 +1,36 @@
 import axios from 'axios'
 import proj4 from 'proj4'
+import { XMLParser } from 'fast-xml-parser'
 import { distance } from '../utils/distance.js'
+import { cached } from '../utils/cached.js'
 import templateParking from '../templates/parking.js'
 
-// 新北市停車場的座標是 TWD97 (TM2) 平面座標，要先轉成經緯度才能算距離
+// 停車場的座標是 TWD97 (TM2) 平面座標，要先轉成經緯度才能算距離
 proj4.defs(
   'EPSG:3826',
   '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs',
 )
 
-// 路外公共停車場基本資訊（名稱、地址、車位數、座標）
-const PLACES_URL = 'https://data.ntpc.gov.tw/api/datasets/b1464ef0-9c7c-4a6f-abf7-6bdf32847e68/json'
-// 路外公有停車場即時剩餘車位數，用 ID 和基本資訊對應
-const SPACES_URL = 'https://data.ntpc.gov.tw/api/datasets/e09b35a5-a738-48cc-b0f5-570b67ad9c78/json'
+// 新北市：路外公共停車場基本資訊，以及路外公有停車場即時剩餘車位數（用 ID 對應）
+const NTPC_PLACES_URL =
+  'https://data.ntpc.gov.tw/api/datasets/b1464ef0-9c7c-4a6f-abf7-6bdf32847e68/json'
+const NTPC_SPACES_URL =
+  'https://data.ntpc.gov.tw/api/datasets/e09b35a5-a738-48cc-b0f5-570b67ad9c78/json'
+// 臺北市：停車場資訊與剩餘停車位數（用 ID 對應）
+// 同一個位置的 .json 與 .gz 檔已經停止更新，要用 .xml
+const TPE_PLACES_URL = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.xml'
+const TPE_SPACES_URL = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.xml'
+
 const PAGE_SIZE = 1000
-// 只顯示這個距離內的停車場；資料只有新北市，在其他縣市查詢時不會回傳很遠的結果
+// 停車場基本資料很少變動，快取一天；剩餘車位約每分鐘更新，快取 1 分鐘
+const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
+const SPACES_CACHE_MS = 60 * 1000
+// 只顯示這個距離內的停車場；資料只有臺北市與新北市，在其他縣市查詢時不會回傳很遠的結果
 const NEARBY_KM = 3
 const SHOW_PLACES = 3
 
-// 每頁最多 1000 筆，一直抓到空頁為止
-const fetchAll = async (url) => {
+// 新北市的 API 每頁最多 1000 筆，一直抓到空頁為止
+const fetchNtpc = async (url) => {
   const rows = []
   for (let page = 0; ; page++) {
     const { data } = await axios.get(url, { params: { page, size: PAGE_SIZE } })
@@ -28,45 +39,123 @@ const fetchAll = async (url) => {
   }
 }
 
+// 臺北市的 XML：<DATA><PARK>…</PARK>…</DATA>；值一律保留字串，和新北市一致
+const xmlParser = new XMLParser({
+  parseTagValue: false,
+  isArray: (tagName, jPath) => jPath === 'DATA.PARK',
+})
+const fetchTaipei = async (url) => {
+  const { data } = await axios.get(url, { responseType: 'text' })
+  return xmlParser.parse(data).DATA?.PARK ?? []
+}
+
+// 統一整理成 { id, name, address, payment, totalCar, lat, lng }，先轉好經緯度再快取
+const toPlace = (value, address) => {
+  const [lng, lat] = proj4('EPSG:3826', 'EPSG:4326', [Number(value.TW97X), Number(value.TW97Y)])
+  return {
+    id: value.ID,
+    name: value.NAME,
+    address,
+    payment: value.PAYEX,
+    totalCar: value.TOTALCAR,
+    lat,
+    lng,
+  }
+}
+
+// 略過沒有座標，以及沒有汽車位的停車場（例如機車或大型車專用）
+const hasCarSpaces = (value) => value.TW97X && value.TW97Y && Number(value.TOTALCAR) > 0
+
+// 剩餘車位：負數（例如 -9）代表沒有提供即時車位
+const toSpaces = (rows) => {
+  return new Map(
+    rows
+      .filter((value) => Number(value.AVAILABLECAR) >= 0)
+      .map((value) => [value.ID, value.AVAILABLECAR]),
+  )
+}
+
+const cities = [
+  {
+    name: '新北市',
+    loadPlaces: cached(async () => {
+      const rows = await fetchNtpc(NTPC_PLACES_URL)
+      return rows.filter(hasCarSpaces).map((value) => toPlace(value, value.ADDRESS))
+    }, PLACES_CACHE_MS),
+    loadSpaces: cached(async () => toSpaces(await fetchNtpc(NTPC_SPACES_URL)), SPACES_CACHE_MS),
+  },
+  {
+    name: '臺北市',
+    loadPlaces: cached(async () => {
+      const rows = await fetchTaipei(TPE_PLACES_URL)
+      return rows.filter(hasCarSpaces).map((value) => {
+        // 臺北市的地址沒有寫縣市與行政區，補上才看得出位置
+        const address = /^(臺北市|台北市)/.test(value.ADDRESS)
+          ? value.ADDRESS
+          : `臺北市${value.AREA ?? ''}${value.ADDRESS ?? ''}`
+        return toPlace(value, address)
+      })
+    }, PLACES_CACHE_MS),
+    loadSpaces: cached(async () => toSpaces(await fetchTaipei(TPE_SPACES_URL)), SPACES_CACHE_MS),
+  },
+]
+
+// 先載入停車場基本資料，讓第一次查詢不用等太久
+for (const city of cities) {
+  city
+    .loadPlaces()
+    .catch((error) => console.error(`${city.name}停車場資料預先載入失敗`, error.message))
+}
+
+// 某個城市的資料抓不到時，仍然回覆其他城市的結果；即時車位抓不到時顯示「無即時資料」
+const loadCity = async (city) => {
+  const [places, spaces] = await Promise.all([
+    city.loadPlaces(),
+    city.loadSpaces().catch((error) => {
+      console.error(`${city.name}即時車位資料抓取失敗`, error.message)
+      return new Map()
+    }),
+  ])
+  return places.map((place) => ({ ...place, availableCar: spaces.get(place.id) ?? null }))
+}
+
 export default async (event) => {
   try {
-    const [places, spaces] = await Promise.all([fetchAll(PLACES_URL), fetchAll(SPACES_URL)])
+    const results = await Promise.allSettled(cities.map(loadCity))
+    results.forEach((result, i) => {
+      if (result.status === 'rejected') {
+        console.error(`${cities[i].name}停車場資料抓取失敗`, result.reason?.message)
+      }
+    })
+    const loaded = results.filter((result) => result.status === 'fulfilled')
 
-    const availableCar = new Map(spaces.map((value) => [value.ID, value.AVAILABLECAR]))
+    if (loaded.length === 0) {
+      await event.reply('停車場資料暫時無法取得，請稍後再試')
+      return
+    }
+
     const { latitude, longitude } = event.message
-
-    const bubbles = places
-      // 略過沒有座標，以及沒有汽車位的停車場（例如機車或大型車專用）
-      .filter((value) => value.TW97X && value.TW97Y && Number(value.TOTALCAR) > 0)
-      .map((value) => {
-        const [lng, lat] = proj4('EPSG:3826', 'EPSG:4326', [
-          Number(value.TW97X),
-          Number(value.TW97Y),
-        ])
-        const car = availableCar.get(value.ID)
-        return {
-          name: value.NAME,
-          address: value.ADDRESS,
-          payment: value.PAYEX,
-          totalCar: value.TOTALCAR,
-          // -9 代表該停車場目前沒有提供即時車位
-          availableCar: car === undefined || car === '-9' ? null : car,
-          lat,
-          lng,
-          distance: distance(lat, lng, latitude, longitude, 'K'),
-        }
-      })
-      .filter((value) => value.distance <= NEARBY_KM)
-      .sort((a, b) => {
-        return a.distance - b.distance
-      })
+    const bubbles = loaded
+      .flatMap((result) => result.value)
+      .map((place) => ({
+        ...place,
+        distance: distance(place.lat, place.lng, latitude, longitude, 'K'),
+      }))
+      .filter((place) => place.distance <= NEARBY_KM)
+      .sort((a, b) => a.distance - b.distance)
       .slice(0, SHOW_PLACES)
-      .map((value) => {
-        return templateParking(value)
-      })
+      .map((place) => templateParking(place))
+
+    // 有城市的資料抓不到時，查不到可能只是少了那個城市的資料，不要說附近沒有停車場
+    if (bubbles.length === 0 && loaded.length < cities.length) {
+      await event.reply('部分停車場資料暫時無法取得，請稍後再試')
+      return
+    }
 
     if (bubbles.length === 0) {
-      await event.reply(`附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供新北市的停車場資料）`)
+      await event.reply(
+        `附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供臺北市與新北市的停車場資料）`,
+      )
       return
     }
 

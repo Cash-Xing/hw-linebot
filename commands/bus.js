@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { distance } from '../utils/distance.js'
+import { cached } from '../utils/cached.js'
 import templateBus from '../templates/bus.js'
 
 // 公車站位資訊：每一筆是「某路線在某一站」，同一個站牌會有很多筆
@@ -36,21 +37,6 @@ const fetchAll = async (url) => {
     )
     for (const data of pages) rows.push(...data)
     if (pages.some((data) => data.length < PAGE_SIZE)) return rows
-  }
-}
-
-// 快取「抓取的結果」：同時來的查詢共用同一次抓取；過期後重新抓，失敗時下次再試
-const cached = (load, ttl) => {
-  let entry = null
-  return () => {
-    if (!entry || Date.now() - entry.at > ttl) {
-      const promise = load()
-      entry = { at: Date.now(), promise }
-      promise.catch(() => {
-        if (entry?.promise === promise) entry = null
-      })
-    }
-    return entry.promise
   }
 }
 
