@@ -38,8 +38,7 @@ export default (value) => {
                 },
                 {
                   type: 'text',
-                  // 部分農場沒有電話，Flex 的 text 不能是空字串
-                  text: value.Tel || '未提供',
+                  text: value.Tel,
                   wrap: true,
                   color: '#666666',
                   size: 'sm',
@@ -61,7 +60,7 @@ export default (value) => {
                 },
                 {
                   type: 'text',
-                  text: `${value.County}${value.Town}${value.Address}` || '未提供',
+                  text: `${value.County}${value.Town}${value.Address}`,
                   wrap: true,
                   color: '#666666',
                   size: 'sm',

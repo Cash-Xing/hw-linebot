@@ -26,9 +26,8 @@ export default async (event) => {
       type: 'location',
       title: `${ubike.sna.replace('YouBike2.0_', '')} | ${Math.round(ubike.distance * 100) / 100}Km`,
       address: ubike.ar,
-      // API 給的經緯度是字串，LINE 位置訊息規定要數字
-      latitude: Number(ubike.lat),
-      longitude: Number(ubike.lng),
+      latitude: ubike.lat,
+      longitude: ubike.lng,
     })
   } catch (error) {
     console.error(error)
