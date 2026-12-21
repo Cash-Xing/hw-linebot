@@ -41,6 +41,12 @@ export const askLocation = async (event, kind, text) => {
   }
 }
 
+// 查看這位使用者是否正在等待傳位置（不清除等待狀態），用來判斷輸入的文字是不是地名
+export const peekLocationRequest = (userId) => {
+  const request = waiting.get(userId)
+  return request && Date.now() - request.time < WAIT_MS ? request.kind : null
+}
+
 // 取得這位使用者在傳位置前是在查哪一種資料；沒有或已過期就回傳 null，並清除等待狀態
 export const takeLocationRequest = (userId) => {
   const request = waiting.get(userId)
