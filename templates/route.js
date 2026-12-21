@@ -62,6 +62,24 @@ export default (value, params) => {
       layout: 'vertical',
       contents: [
         { type: 'text', text: value.headline, weight: 'bold', size: 'md', wrap: true },
+        // 首末班時間（只有雙北的路線有）
+        ...(value.times
+          ? [
+              {
+                type: 'text',
+                text: [
+                  value.times.first ? `首班 ${value.times.first}` : '',
+                  value.times.last ? `末班 ${value.times.last}` : '',
+                ]
+                  .filter(Boolean)
+                  .join('・')
+                  .concat(`（${value.times.label}）`),
+                size: 'xs',
+                color: '#888888',
+                margin: 'sm',
+              },
+            ]
+          : []),
         { type: 'separator', margin: 'md' },
         { type: 'box', layout: 'vertical', margin: 'md', spacing: 'xs', contents: rows },
         {

@@ -1,4 +1,4 @@
-import { formatDistance, formatTime } from '../utils/format.js'
+import { formatDistanceWalk, formatServiceTime, formatTime } from '../utils/format.js'
 import { summarizeFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
 import tdxCredit from './tdxCredit.js'
@@ -38,6 +38,9 @@ const pill = ({ text, color, background }) => {
     contents: [{ type: 'text', text, color, size: 'xs', weight: 'bold' }],
   }
 }
+
+// 有充電樁的停車場多一個標籤
+const CHARGING = { text: '⚡ 充電樁', color: '#00796B', background: '#E0F2F1' }
 
 const row = (label, text) => {
   return {
@@ -108,6 +111,7 @@ const KINDS = {
 export default (value, query, kind = 'parking') => {
   const status = parkingStatus(value.availableCar, value.totalCar)
   const fee = summarizeFee(value.payment)
+  const hours = formatServiceTime(value.hours)
 
   const body = [
     { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true },
@@ -116,7 +120,8 @@ export default (value, query, kind = 'parking') => {
       type: 'box',
       layout: 'horizontal',
       margin: 'sm',
-      contents: [pill(status), { type: 'filler' }],
+      spacing: 'sm',
+      contents: [pill(status), ...(value.charging ? [pill(CHARGING)] : []), { type: 'filler' }],
     },
     {
       type: 'box',
@@ -125,6 +130,7 @@ export default (value, query, kind = 'parking') => {
       spacing: 'sm',
       contents: [
         row(fee.label, fee.text),
+        ...(hours ? [row('營業', hours)] : []),
         row(KINDS[kind].addressLabel, value.address || '未提供'),
       ],
     },
@@ -151,7 +157,7 @@ export default (value, query, kind = 'parking') => {
       contents: [
         {
           type: 'text',
-          text: `${KINDS[kind].title}・${formatDistance(value.distance)}`,
+          text: `${KINDS[kind].title}・${formatDistanceWalk(value.distance)}`,
           color: '#FFFFFF',
           size: 'sm',
           weight: 'bold',

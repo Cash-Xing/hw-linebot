@@ -64,7 +64,7 @@ const loadSegments = async (city, location) => {
     {
       $filter: boundsFilter('ParkingSegmentPosition', bounds),
       $select:
-        'ParkingSegmentID,ParkingSegmentName,RoadSection,ParkingSegmentPosition,FareDescription',
+        'ParkingSegmentID,ParkingSegmentName,RoadSection,ParkingSegmentPosition,FareDescription,HasChargingPoint',
     },
     { priority: 'extra' },
   )
@@ -79,6 +79,8 @@ const loadSegments = async (city, location) => {
         address: start && end ? `${start}～${end}` : (start ?? end ?? ''),
         payment: value.FareDescription ?? '',
         totalCar: null,
+        hours: '',
+        charging: value.HasChargingPoint === 1,
         lat: value.ParkingSegmentPosition.PositionLat,
         lng: value.ParkingSegmentPosition.PositionLon,
         source: 'tdx',

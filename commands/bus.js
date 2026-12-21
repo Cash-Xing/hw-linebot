@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
 import { altText } from '../utils/format.js'
+import { etaText, todayTimes } from '../utils/busPosition.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
 import templateBus from '../templates/bus.js'
 import {
@@ -50,16 +51,18 @@ const SHOW_STOPS = 5
 const SHOW_BUSES = 5
 
 // 新北市：一次平行抓好幾頁；只要有一頁不滿 1000 筆，就代表已經到最後一頁
-const fetchNtpc = async (url) => {
+// 每抓到一頁就用 map 整理成需要的格式，不保留原始資料，省記憶體
+const fetchNtpc = async (url, map) => {
   const rows = []
   for (let start = 0; ; start += PARALLEL_PAGES) {
-    const pages = await Promise.all(
-      Array.from({ length: PARALLEL_PAGES }, (_, i) =>
-        axios.get(url, { params: { page: start + i, size: PAGE_SIZE } }).then((res) => res.data),
-      ),
+    const sizes = await Promise.all(
+      Array.from({ length: PARALLEL_PAGES }, async (_, i) => {
+        const { data } = await axios.get(url, { params: { page: start + i, size: PAGE_SIZE } })
+        for (const value of data) rows.push(map(value))
+        return data.length
+      }),
     )
-    for (const data of pages) rows.push(...data)
-    if (pages.some((data) => data.length < PAGE_SIZE)) return rows
+    if (sizes.some((size) => size < PAGE_SIZE)) return rows
   }
 }
 
@@ -74,7 +77,8 @@ const fetchTaipei = async (url) => {
 
 // 兩個城市的欄位名稱只差大小寫，統一整理成同樣的格式
 // 站位：{ id, locationId, name, address, lat, lng, routeId, goBack, seq }（後三個給路線詳細用）
-// 路線：{ id, name, departure, destination }
+// 路線：{ id, name, departure, destination, times }；times 是首末班時間，給路線詳細用
+// times：{ weekday: { go: [首班, 末班], back: [首班, 末班] }, holiday: 同樣格式 }，時間是「0525」這種格式
 // 到站：{ stopId, routeId, goBack, estimate }
 const cities = [
   {
@@ -83,11 +87,7 @@ const cities = [
     key: 'ntpc',
     fetchStops: async () => {
       const [stops, routes] = await Promise.all([
-        fetchNtpc(NTPC_STOPS_URL),
-        fetchNtpc(NTPC_ROUTES_URL),
-      ])
-      return {
-        stops: stops.map((stop) => ({
+        fetchNtpc(NTPC_STOPS_URL, (stop) => ({
           id: String(stop.id),
           locationId: String(stop.stoplocationid),
           name: stop.namezh,
@@ -98,17 +98,27 @@ const cities = [
           goBack: String(stop.goback),
           seq: Number(stop.seqno),
         })),
-        routes: routes.map((route) => ({
+        fetchNtpc(NTPC_ROUTES_URL, (route) => ({
           id: String(route.id),
           name: route.namezh,
           departure: route.departurezh,
           destination: route.destinationzh,
+          times: {
+            weekday: {
+              go: [route.gofirstbustime, route.golastbustime],
+              back: [route.backfirstbustime, route.backlastbustime],
+            },
+            holiday: {
+              go: [route.holidaygofirstbustime, route.holidaygolastbustime],
+              back: [route.holidaybackfirstbustime, route.holidaybacklastbustime],
+            },
+          },
         })),
-      }
+      ])
+      return { stops, routes }
     },
-    fetchEta: async () => {
-      const records = await fetchNtpc(NTPC_ETA_URL)
-      return records.map((record) => ({
+    fetchEta: () => {
+      return fetchNtpc(NTPC_ETA_URL, (record) => ({
         stopId: String(record.stopid),
         routeId: String(record.routeid),
         goBack: String(record.goback),
@@ -141,6 +151,16 @@ const cities = [
           name: route.nameZh,
           departure: route.departureZh,
           destination: route.destinationZh,
+          times: {
+            weekday: {
+              go: [route.goFirstBusTime, route.goLastBusTime],
+              back: [route.backFirstBusTime, route.backLastBusTime],
+            },
+            holiday: {
+              go: [route.holidayGoFirstBusTime, route.holidayGoLastBusTime],
+              back: [route.holidayBackFirstBusTime, route.holidayBackLastBusTime],
+            },
+          },
         })),
       }
     },
@@ -267,10 +287,6 @@ const routeLabel = (bus, routes) => {
     route: route?.name ?? bus.routeName ?? bus.routeId,
     destination: destination ? `往 ${destination}` : '',
   }
-}
-
-export const etaText = (seconds) => {
-  return seconds < 60 ? '進站中' : `${Math.round(seconds / 60)} 分`
 }
 
 // 通知與聊天列表的預覽文字，例如「捷運公館站：208 往 新店 3 分、254 往 大鵬新城 6 分」
@@ -441,7 +457,7 @@ const routeStops = (network, routeId, goBack) => {
   return network.byRoute.get(`${routeId}|${goBack}`) ?? []
 }
 
-// params 是 { area, route, dir, stop, sub }；回傳 { route, destination, rows, at, source }
+// params 是 { area, route, dir, stop, sub }；回傳 { route, destination, times, rows, at, source }
 // rows 是依序經過的站 [{ id, name, seconds 或 status }]；查不到時回傳 null
 export const loadRouteDetail = async ({ area, route, dir, stop, sub }) => {
   const city = cities.find((value) => value.key === area)
@@ -454,6 +470,7 @@ export const loadRouteDetail = async ({ area, route, dir, stop, sub }) => {
     return {
       route: info?.name ?? route,
       destination: dir === '0' ? info?.destination : info?.departure,
+      times: todayTimes(info?.times, dir),
       at: eta.at,
       rows: stops.map((value) => {
         // 站位 ID 已經分了路線與方向，只要比對路線（到站資料的方向欄位不可靠）

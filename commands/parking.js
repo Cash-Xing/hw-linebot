@@ -1,6 +1,6 @@
 import axios from 'axios'
 import proj4 from 'proj4'
-import { XMLParser } from 'fast-xml-parser'
+import { parseParks } from '../utils/parkXml.js'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
 import { altText, formatDistance } from '../utils/format.js'
@@ -46,26 +46,39 @@ const EXPAND_KM = 5
 const SHOW_PLACES = 5
 
 // 新北市的 API 每頁最多 1000 筆，一直抓到空頁為止
-const fetchNtpc = async (url) => {
+// 每抓到一頁就用 map 整理成需要的格式（回傳 null 的略過），不保留原始資料，省記憶體
+const fetchNtpc = async (url, map) => {
   const rows = []
   for (let page = 0; ; page++) {
     const { data } = await axios.get(url, { params: { page, size: PAGE_SIZE } })
     if (data.length === 0) return rows
-    rows.push(...data)
+    for (const value of data) {
+      const row = map(value)
+      if (row) rows.push(row)
+    }
   }
 }
 
-// 臺北市的 XML：<DATA><PARK>…</PARK>…</DATA>；值一律保留字串，和新北市一致
-const xmlParser = new XMLParser({
-  parseTagValue: false,
-  isArray: (tagName, jPath) => jPath === 'DATA.PARK',
-})
-const fetchTaipei = async (url) => {
+// 臺北市的 XML；只抓需要的欄位，值一律是字串，和新北市一致
+const PLACE_FIELDS = [
+  'ID',
+  'AREA',
+  'NAME',
+  'ADDRESS',
+  'PAYEX',
+  'SERVICETIME',
+  'TW97X',
+  'TW97Y',
+  'TOTALCAR',
+  'ChargingStation',
+]
+const fetchTaipei = async (url, fields) => {
   const { data } = await axios.get(url, { responseType: 'text' })
-  return xmlParser.parse(data).DATA?.PARK ?? []
+  return parseParks(data, fields)
 }
 
-// 統一整理成 { id, name, address, payment, totalCar, lat, lng }，先轉好經緯度再快取
+// 統一整理成 { id, name, address, payment, totalCar, hours, charging, lat, lng }，先轉好經緯度再快取
+// hours 是營業時間（原始寫法）；charging 是有沒有充電樁（新北市沒有這個資料，是 null）
 const toPlace = (value, address) => {
   const [lng, lat] = proj4('EPSG:3826', 'EPSG:4326', [Number(value.TW97X), Number(value.TW97Y)])
   return {
@@ -74,6 +87,9 @@ const toPlace = (value, address) => {
     address,
     payment: value.PAYEX,
     totalCar: value.TOTALCAR,
+    hours: value.SERVICETIME ?? '',
+    // 臺北市的 ChargingStation 是充電樁數量
+    charging: value.ChargingStation === undefined ? null : Number(value.ChargingStation) > 0,
     lat,
     lng,
   }
@@ -83,30 +99,28 @@ const toPlace = (value, address) => {
 const hasCarSpaces = (value) => value.TW97X && value.TW97Y && Number(value.TOTALCAR) > 0
 
 // 剩餘車位：負數（例如 -9）代表沒有提供即時車位；at 是抓取時間，顯示在卡片上
-const toSpaces = (rows) => {
-  return {
-    at: Date.now(),
-    byId: new Map(
-      rows
-        .filter((value) => Number(value.AVAILABLECAR) >= 0)
-        .map((value) => [value.ID, value.AVAILABLECAR]),
-    ),
-  }
+const toSpace = (value) => {
+  return Number(value.AVAILABLECAR) >= 0 ? [value.ID, value.AVAILABLECAR] : null
 }
+const toSpaces = (pairs) => ({ at: Date.now(), byId: new Map(pairs) })
 
 const cities = [
   {
     name: '新北市',
     loadPlaces: cached(async () => {
-      const rows = await fetchNtpc(NTPC_PLACES_URL)
-      return rows.filter(hasCarSpaces).map((value) => toPlace(value, value.ADDRESS))
+      return fetchNtpc(NTPC_PLACES_URL, (value) => {
+        return hasCarSpaces(value) ? toPlace(value, value.ADDRESS) : null
+      })
     }, PLACES_CACHE_MS),
-    loadSpaces: cached(async () => toSpaces(await fetchNtpc(NTPC_SPACES_URL)), SPACES_CACHE_MS),
+    loadSpaces: cached(
+      async () => toSpaces(await fetchNtpc(NTPC_SPACES_URL, toSpace)),
+      SPACES_CACHE_MS,
+    ),
   },
   {
     name: '臺北市',
     loadPlaces: cached(async () => {
-      const rows = await fetchTaipei(TPE_PLACES_URL)
+      const rows = await fetchTaipei(TPE_PLACES_URL, PLACE_FIELDS)
       return rows.filter(hasCarSpaces).map((value) => {
         // 臺北市的地址沒有寫縣市與行政區，補上才看得出位置
         const address = /^(臺北市|台北市)/.test(value.ADDRESS)
@@ -115,7 +129,10 @@ const cities = [
         return toPlace(value, address)
       })
     }, PLACES_CACHE_MS),
-    loadSpaces: cached(async () => toSpaces(await fetchTaipei(TPE_SPACES_URL)), SPACES_CACHE_MS),
+    loadSpaces: cached(async () => {
+      const rows = await fetchTaipei(TPE_SPACES_URL, ['ID', 'AVAILABLECAR'])
+      return toSpaces(rows.map(toSpace).filter(Boolean))
+    }, SPACES_CACHE_MS),
   },
 ]
 
@@ -183,7 +200,7 @@ const loadTdxPlaces = async (city, location, radius) => {
 
   const data = await tdxGet(`/v1/Parking/OffStreet/CarPark/City/${city}`, {
     $filter: boundsFilter('CarParkPosition', bounds),
-    $select: 'CarParkID,CarParkName,CarParkPosition,Address,FareDescription',
+    $select: 'CarParkID,CarParkName,CarParkPosition,Address,FareDescription,EVRechargingAvailable',
   })
   const places = (data.CarParks ?? [])
     .filter((value) => value.CarParkPosition?.PositionLat && value.CarParkName?.Zh_tw)
@@ -198,6 +215,9 @@ const loadTdxPlaces = async (city, location, radius) => {
       payment: value.FareDescription ?? '',
       // 總車位要從剩餘車位資料取得；沒有即時資料的停車場不知道總車位
       totalCar: null,
+      // TDX 的停車場資料沒有營業時間（要另外呼叫才拿得到，不抓）
+      hours: '',
+      charging: value.EVRechargingAvailable === 1,
       lat: value.CarParkPosition.PositionLat,
       lng: value.CarParkPosition.PositionLon,
       source: 'tdx',

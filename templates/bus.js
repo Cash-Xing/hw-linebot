@@ -1,4 +1,4 @@
-import { formatDistance, formatTime } from '../utils/format.js'
+import { formatDistanceWalk, formatTime } from '../utils/format.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
 import tdxCredit from './tdxCredit.js'
 
@@ -97,7 +97,7 @@ export default (value, { location, etaAt }) => {
       contents: [
         {
           type: 'text',
-          text: `公車站牌・${formatDistance(value.distance)}`,
+          text: `公車站牌・${formatDistanceWalk(value.distance)}`,
           color: '#FFFFFF',
           size: 'sm',
           weight: 'bold',

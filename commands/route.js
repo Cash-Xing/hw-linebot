@@ -1,4 +1,5 @@
-import { etaText, loadRouteDetail } from './bus.js'
+import { loadRouteDetail } from './bus.js'
+import { etaText, headlineOf, isRunning, markBuses } from '../utils/busPosition.js'
 import { altText } from '../utils/format.js'
 import { tdxUnavailableText, TdxUnavailableError } from '../utils/tdx.js'
 import templateRoute from '../templates/route.js'
@@ -7,32 +8,6 @@ import templateRoute from '../templates/route.js'
 // 列出所在站之前最多 BEFORE_STOPS 站、之後 AFTER_STOPS 站
 const BEFORE_STOPS = 8
 const AFTER_STOPS = 2
-
-const isRunning = (row) => Number.isFinite(row.seconds) && row.seconds >= 0
-
-// 找出公車的位置：到站時間往下游應該越來越長，如果某一站比前一站短（或前一站沒有車），
-// 代表有一班車正開往這一站
-const markBuses = (rows) => {
-  return rows.map((row, i) => {
-    const previous = rows[i - 1]
-    const hasBus =
-      isRunning(row) && (!previous || !isRunning(previous) || previous.seconds > row.seconds)
-    return { ...row, hasBus }
-  })
-}
-
-// 下一班車還有幾站到使用者所在的站
-const headlineOf = (rows, current) => {
-  const here = rows[current]
-  if (!isRunning(here))
-    return here.status?.text ? `這站目前${here.status.text}` : '目前沒有車在路上'
-  let busAt = current
-  while (busAt > 0 && !rows[busAt].hasBus) busAt -= 1
-  // 進站中（1 分鐘內）的車算在那一站，其他的車在前一站與那一站之間
-  const stops = rows[busAt].seconds < 60 ? current - busAt : current - busAt + 1
-  if (here.seconds < 60) return '下一班進站中'
-  return `下一班約 ${Math.round(here.seconds / 60)} 分到，還有 ${Math.max(stops, 1)} 站`
-}
 
 // params 是 { area, route, dir, stop, sub }，已經檢查過格式
 export default async (event, params) => {

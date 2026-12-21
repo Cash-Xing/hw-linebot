@@ -15,6 +15,7 @@ import { parseRefresh, parseRoute } from './utils/refresh.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
+import { parseQuickQuery } from './utils/quickQuery.js'
 
 const bot = linebot({
   channelId: process.env.CHANNEL_ID,
@@ -31,7 +32,9 @@ const commands = { parking: commandParking, bus: commandBus, street: commandStre
 const prompts = {
   parking: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的汽車停車場',
   bus: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的公車站牌',
+  street: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的路邊停車格',
 }
+const prefetch = { parking: prefetchParking, bus: prefetchBus, street: () => {} }
 
 // 先顯示載入中動畫、記住這次的位置，再查詢
 // note 是要放在查詢結果前面的說明文字（用地名查詢時，說明找到的是哪個地點）
@@ -92,6 +95,18 @@ bot.on('message', (event) => {
       askLocation(event, 'bus', prompts.bus)
       prefetchBus()
     } else if (text) {
+      // 一句話查詢，例如「台北101 停車場」；只有關鍵字（例如「公車」）時請使用者傳位置
+      const quick = parseQuickQuery(text)
+      if (quick?.place) {
+        takeLocationRequest(event.source.userId)
+        searchPlace(event, quick.kind, quick.place)
+        return
+      }
+      if (quick) {
+        askLocation(event, quick.kind, prompts[quick.kind])
+        prefetch[quick.kind]()
+        return
+      }
       // 輸入查詢指令後打的字當作地名；沒有在等待傳位置時不理會
       const kind = peekLocationRequest(event.source.userId)
       if (kind) searchPlace(event, kind, text)
