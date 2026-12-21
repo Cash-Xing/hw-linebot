@@ -67,7 +67,7 @@ export default async (event) => {
 
     await event.reply({
       type: 'flex',
-      altText: '附近停車場查詢結果',
+      altText: '附近汽車停車場查詢結果',
       contents: {
         type: 'carousel',
         contents: bubbles,

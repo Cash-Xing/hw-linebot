@@ -20,7 +20,7 @@ const body = {
   areas: [
     {
       bounds: { x: 0, y: 0, width: 1250, height: 843 },
-      action: { type: 'message', label: '附近停車場', text: '附近停車場' },
+      action: { type: 'message', label: '查詢附近汽車停車場', text: '查詢附近汽車停車場' },
     },
     {
       bounds: { x: 1250, y: 0, width: 1250, height: 843 },

@@ -17,8 +17,9 @@ bot.verify = (rawBody, signature) => typeof signature === 'string' && verify(raw
 
 bot.on('message', (event) => {
   if (event.message.type === 'text') {
-    if (event.message.text === '附近停車場') {
-      askLocation(event, 'parking', '請傳送你的位置，我幫你找附近的停車場')
+    // 舊名稱「附近停車場」也接受，聊天紀錄裡舊的按鈕仍然可以用
+    if (event.message.text === '查詢附近汽車停車場' || event.message.text === '附近停車場') {
+      askLocation(event, 'parking', '請傳送你的位置，我幫你找附近的汽車停車場')
     } else if (event.message.text === '附近公車') {
       askLocation(event, 'bus', '請傳送你的位置，我幫你找附近的公車站牌')
     }
