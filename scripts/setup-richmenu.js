@@ -24,7 +24,7 @@ const body = {
     },
     {
       bounds: { x: 1250, y: 0, width: 1250, height: 843 },
-      action: { type: 'message', label: '附近公車', text: '附近公車' },
+      action: { type: 'message', label: '查詢附近公車', text: '查詢附近公車' },
     },
   ],
 }

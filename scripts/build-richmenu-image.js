@@ -15,7 +15,7 @@ const CELL = WIDTH / 2
 // 文字要和 scripts/setup-richmenu.js 的按鈕一致
 const cells = [
   { icon: 'car-front-fill', label: '查詢附近汽車停車場', color: '#5C6BC0' },
-  { icon: 'bus-front-fill', label: '附近公車', color: '#FB8C00' },
+  { icon: 'bus-front-fill', label: '查詢附近公車', color: '#FB8C00' },
 ]
 
 // 取出 Bootstrap Icons SVG 裡的圖形（原始大小是 16 x 16）
