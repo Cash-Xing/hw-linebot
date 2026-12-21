@@ -186,7 +186,7 @@ export default async (event, location = event.message) => {
       altText: altText(`附近停車場：${summary(nearest)}`),
       contents: {
         type: 'carousel',
-        contents: nearest.map((place) => templateParking(place)),
+        contents: nearest.map((place) => templateParking(place, { latitude, longitude })),
       },
     })
   } catch (error) {

@@ -1,5 +1,6 @@
 import { formatDistance, formatTime } from '../utils/format.js'
 import { summarizeFee } from '../utils/parkingFee.js'
+import { refreshAction } from '../utils/refresh.js'
 
 // 和圖文選單左邊的顏色一致
 const THEME = '#5C6BC0'
@@ -86,7 +87,8 @@ const spacesBlock = (value, status) => {
   }
 }
 
-export default (value) => {
+// location 是使用者查詢的位置，給「重新整理」重新查詢用
+export default (value, location) => {
   const status = parkingStatus(value.availableCar, value.totalCar)
   const fee = summarizeFee(value.payment)
 
@@ -138,8 +140,15 @@ export default (value) => {
     body: { type: 'box', layout: 'vertical', contents: body },
     footer: {
       type: 'box',
-      layout: 'vertical',
+      layout: 'horizontal',
+      spacing: 'sm',
       contents: [
+        {
+          type: 'button',
+          style: 'secondary',
+          height: 'sm',
+          action: refreshAction('parking', location, '重新整理附近停車場'),
+        },
         {
           type: 'button',
           style: 'primary',

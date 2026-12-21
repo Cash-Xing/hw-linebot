@@ -1,4 +1,5 @@
 import { formatDistance, formatTime } from '../utils/format.js'
+import { refreshAction } from '../utils/refresh.js'
 
 // 和圖文選單右邊的顏色一致
 const THEME = '#FB8C00'
@@ -132,16 +133,7 @@ export default (value, { latitude, longitude, etaAt }) => {
           style: 'primary',
           color: THEME,
           height: 'sm',
-          action: {
-            type: 'postback',
-            label: '重新整理',
-            displayText: '重新整理附近公車',
-            data: new URLSearchParams({
-              action: 'bus',
-              lat: latitude.toFixed(6),
-              lng: longitude.toFixed(6),
-            }).toString(),
-          },
+          action: refreshAction('bus', { latitude, longitude }, '重新整理附近公車'),
         },
       ],
     },

@@ -3,6 +3,7 @@ import linebot from 'linebot'
 import commandParking from './commands/parking.js'
 import commandBus from './commands/bus.js'
 import { askLocation, askQueryType, takeLocationRequest } from './utils/locationRequest.js'
+import { parseRefresh } from './utils/refresh.js'
 
 const bot = linebot({
   channelId: process.env.CHANNEL_ID,
@@ -36,19 +37,13 @@ bot.on('message', (event) => {
   }
 })
 
-// 公車卡片的「重新整理」按鈕：資料裡帶著當初查詢的位置，不用再傳一次位置
+// 停車場與公車卡片的「重新整理」按鈕：資料裡帶著當初查詢的位置，不用再傳一次位置
 bot.on('postback', (event) => {
-  const params = new URLSearchParams(event.postback.data)
-  const latitude = Number(params.get('lat'))
-  const longitude = Number(params.get('lng'))
-  const isValid =
-    params.get('lat') !== null &&
-    params.get('lng') !== null &&
-    Math.abs(latitude) <= 90 &&
-    Math.abs(longitude) <= 180
-
-  if (params.get('action') === 'bus' && isValid) {
-    commandBus(event, { latitude, longitude })
+  const refresh = parseRefresh(event.postback.data)
+  if (refresh?.action === 'parking') {
+    commandParking(event, refresh.location)
+  } else if (refresh?.action === 'bus') {
+    commandBus(event, refresh.location)
   }
 })
 
