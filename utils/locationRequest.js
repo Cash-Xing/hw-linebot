@@ -32,3 +32,20 @@ export const takeLocationRequest = (userId) => {
   waiting.delete(userId)
   return request && Date.now() - request.time < WAIT_MS ? request.kind : null
 }
+
+// 不知道使用者要查什麼時，請他先選擇查詢項目
+export const askQueryType = async (event) => {
+  try {
+    await event.reply({
+      type: 'text',
+      text: '請先選擇要查詢的項目，再傳送位置',
+      quickReply: {
+        items: ['附近停車場', '附近公車'].map((text) => {
+          return { type: 'action', action: { type: 'message', label: text, text } }
+        }),
+      },
+    })
+  } catch (error) {
+    console.error(error)
+  }
+}

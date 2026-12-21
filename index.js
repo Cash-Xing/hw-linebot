@@ -1,11 +1,8 @@
 import 'dotenv/config'
 import linebot from 'linebot'
-import commandFarm from './commands/farm.js'
-import commandUbike from './commands/ubike.js'
-import commandWda from './commands/wda.js'
 import commandParking from './commands/parking.js'
 import commandBus from './commands/bus.js'
-import { askLocation, takeLocationRequest } from './utils/locationRequest.js'
+import { askLocation, askQueryType, takeLocationRequest } from './utils/locationRequest.js'
 
 const bot = linebot({
   channelId: process.env.CHANNEL_ID,
@@ -13,18 +10,17 @@ const bot = linebot({
   channelAccessToken: process.env.CHANNEL_ACCESS_TOKEN,
 })
 
+// linebot 套件在請求沒有 X-Line-Signature 標頭時會直接拋錯，讓整個伺服器停止
+// 沒有簽章就當作驗證失敗，回應 400
+const verify = bot.verify.bind(bot)
+bot.verify = (rawBody, signature) => typeof signature === 'string' && verify(rawBody, signature)
+
 bot.on('message', (event) => {
   if (event.message.type === 'text') {
-    if (event.message.text.startsWith('查農場')) {
-      commandFarm(event)
-    } else if (event.message.text === 'wda') {
-      commandWda(event)
-    } else if (event.message.text === '附近停車場') {
+    if (event.message.text === '附近停車場') {
       askLocation(event, 'parking', '請傳送你的位置，我幫你找附近的停車場')
     } else if (event.message.text === '附近公車') {
       askLocation(event, 'bus', '請傳送你的位置，我幫你找附近的公車站牌')
-    } else if (event.message.text === '附近YouBike') {
-      askLocation(event, 'ubike', '請傳送你的位置，我幫你找最近的 YouBike 站點')
     }
   } else if (event.message.type === 'location') {
     const request = takeLocationRequest(event.source.userId)
@@ -33,7 +29,8 @@ bot.on('message', (event) => {
     } else if (request === 'bus') {
       commandBus(event)
     } else {
-      commandUbike(event)
+      // 沒有先選擇查詢項目（或已逾時）就傳位置
+      askQueryType(event)
     }
   }
 })

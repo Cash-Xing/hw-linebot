@@ -11,45 +11,20 @@ const IMAGE_PATH = fileURLToPath(new URL('../richmenu/richmenu.png', import.meta
 const API = 'https://api.line.me/v2/bot'
 const DATA_API = 'https://api-data.line.me/v2/bot'
 
-// 圖片是 2500 x 1686，分成 3 欄 x 2 列；最右一欄與最下一列吃掉多出的 1 像素
-const COL = [0, 833, 1666]
-const ROW = [0, 843]
-const WIDTH = [833, 833, 834]
-const HEIGHT = [843, 843]
-
-const cell = (col, row) => {
-  return { x: COL[col], y: ROW[row], width: WIDTH[col], height: HEIGHT[row] }
-}
-
+// 圖片是 2500 x 843，左右各一格
 const body = {
-  size: { width: 2500, height: 1686 },
+  size: { width: 2500, height: 843 },
   selected: true,
   name: '主功能選單',
   chatBarText: '功能選單',
   areas: [
     {
-      bounds: cell(0, 0),
-      action: { type: 'uri', label: '課程介紹', uri: 'https://wdaweb.github.io' },
-    },
-    {
-      bounds: cell(1, 0),
-      action: { type: 'message', label: '查農場', text: '查農場' },
-    },
-    {
-      bounds: cell(2, 0),
+      bounds: { x: 0, y: 0, width: 1250, height: 843 },
       action: { type: 'message', label: '附近停車場', text: '附近停車場' },
     },
     {
-      bounds: cell(0, 1),
+      bounds: { x: 1250, y: 0, width: 1250, height: 843 },
       action: { type: 'message', label: '附近公車', text: '附近公車' },
-    },
-    {
-      bounds: cell(1, 1),
-      action: { type: 'message', label: '附近YouBike', text: '附近YouBike' },
-    },
-    {
-      bounds: cell(2, 1),
-      action: { type: 'message', label: '更多功能', text: 'wda' },
     },
   ],
 }
