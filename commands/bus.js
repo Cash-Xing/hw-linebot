@@ -31,7 +31,7 @@ const ETA_WAIT_MS = 40 * 1000
 // 資料更新中時，可以沿用 2 分鐘內的上一份完整資料
 const ETA_REUSE_MS = 2 * 60 * 1000
 const NEARBY_KM = 1
-const SHOW_STOPS = 3
+const SHOW_STOPS = 5
 const SHOW_BUSES = 5
 
 // 新北市：一次平行抓好幾頁；只要有一頁不滿 1000 筆，就代表已經到最後一頁

@@ -28,7 +28,7 @@ const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
 const SPACES_CACHE_MS = 60 * 1000
 // 只顯示這個距離內的停車場；資料只有臺北市與新北市，在其他縣市查詢時不會回傳很遠的結果
 const NEARBY_KM = 3
-const SHOW_PLACES = 3
+const SHOW_PLACES = 5
 
 // 新北市的 API 每頁最多 1000 筆，一直抓到空頁為止
 const fetchNtpc = async (url) => {
