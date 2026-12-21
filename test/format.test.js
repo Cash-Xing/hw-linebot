@@ -1,12 +1,25 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { altText, formatDistanceWalk, formatServiceTime, formatTime } from '../utils/format.js'
+import {
+  altText,
+  formatDistanceDrive,
+  formatDistanceWalk,
+  formatServiceTime,
+  formatTime,
+} from '../utils/format.js'
 
 test('距離與步行時間；太遠就不顯示步行時間', () => {
   assert.equal(formatDistanceWalk(0.03), '30 公尺・步行約 1 分鐘')
   assert.equal(formatDistanceWalk(0.35), '350 公尺・步行約 4 分鐘')
   assert.equal(formatDistanceWalk(1), '1.0 公里・步行約 13 分鐘')
   assert.equal(formatDistanceWalk(3.5), '3.5 公里')
+})
+
+test('停車場的開車時間：從直線距離估算，最少 1 分鐘', () => {
+  assert.equal(formatDistanceDrive(0.09), '90 公尺・開車約 1 分鐘')
+  assert.equal(formatDistanceDrive(1.2), '1.2 公里・開車約 4 分鐘')
+  assert.equal(formatDistanceDrive(3), '3.0 公里・開車約 9 分鐘')
+  assert.equal(formatDistanceDrive(5), '5.0 公里・開車約 16 分鐘')
 })
 
 test('停車場營業時間的常見寫法', () => {

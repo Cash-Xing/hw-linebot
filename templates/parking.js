@@ -1,4 +1,4 @@
-import { formatDistanceWalk, formatServiceTime, formatTime } from '../utils/format.js'
+import { formatDistanceDrive, formatServiceTime, formatTime } from '../utils/format.js'
 import { summarizeFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
 import tdxCredit from './tdxCredit.js'
@@ -157,7 +157,8 @@ export default (value, query, kind = 'parking') => {
       contents: [
         {
           type: 'text',
-          text: `${KINDS[kind].title}・${formatDistanceWalk(value.distance)}`,
+          // 停車場是開車去的，顯示開車時間
+          text: `${KINDS[kind].title}・${formatDistanceDrive(value.distance)}`,
           color: '#FFFFFF',
           size: 'sm',
           weight: 'bold',

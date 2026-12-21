@@ -18,6 +18,18 @@ export const formatDistanceWalk = (km) => {
   return [formatDistance(km), formatWalk(km)].filter(Boolean).join('・')
 }
 
+// 開車時間（停車場用）：沒有用導航服務，從直線距離估算
+// 實際道路會繞路，直線距離乘 1.3 倍，再用市區平均時速 25 公里換算；塞車、紅綠燈多時會更久
+const DRIVE_DETOUR = 1.3
+const DRIVE_KM_PER_HOUR = 25
+export const formatDrive = (km) => {
+  const minutes = Math.max(1, Math.round(((km * DRIVE_DETOUR) / DRIVE_KM_PER_HOUR) * 60))
+  return `開車約 ${minutes} 分鐘`
+}
+
+// 停車場卡片頂端的距離，例如「1.2 公里・開車約 4 分鐘」
+export const formatDistanceDrive = (km) => `${formatDistance(km)}・${formatDrive(km)}`
+
 // 伺服器（Render）的時區是 UTC，要指定臺灣時間
 const timeFormat = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei',
