@@ -14,6 +14,9 @@ const PLACES_URL = 'https://data.ntpc.gov.tw/api/datasets/b1464ef0-9c7c-4a6f-abf
 // 路外公有停車場即時剩餘車位數，用 ID 和基本資訊對應
 const SPACES_URL = 'https://data.ntpc.gov.tw/api/datasets/e09b35a5-a738-48cc-b0f5-570b67ad9c78/json'
 const PAGE_SIZE = 1000
+// 只顯示這個距離內的停車場；資料只有新北市，在其他縣市查詢時不會回傳很遠的結果
+const NEARBY_KM = 3
+const SHOW_PLACES = 3
 
 // 每頁最多 1000 筆，一直抓到空頁為止
 const fetchAll = async (url) => {
@@ -33,7 +36,8 @@ export default async (event) => {
     const { latitude, longitude } = event.message
 
     const bubbles = places
-      .filter((value) => value.TW97X && value.TW97Y)
+      // 略過沒有座標，以及沒有汽車位的停車場（例如機車或大型車專用）
+      .filter((value) => value.TW97X && value.TW97Y && Number(value.TOTALCAR) > 0)
       .map((value) => {
         const [lng, lat] = proj4('EPSG:3826', 'EPSG:4326', [
           Number(value.TW97X),
@@ -52,16 +56,17 @@ export default async (event) => {
           distance: distance(lat, lng, latitude, longitude, 'K'),
         }
       })
+      .filter((value) => value.distance <= NEARBY_KM)
       .sort((a, b) => {
         return a.distance - b.distance
       })
-      .slice(0, 3)
+      .slice(0, SHOW_PLACES)
       .map((value) => {
         return templateParking(value)
       })
 
     if (bubbles.length === 0) {
-      await event.reply('查無停車場資料')
+      await event.reply(`附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供新北市的停車場資料）`)
       return
     }
 
