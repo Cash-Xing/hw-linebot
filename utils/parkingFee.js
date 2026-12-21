@@ -54,9 +54,10 @@ export const summarizeFee = (payment) => {
     return { label: '計時', text: `${prices[0]}～${prices[prices.length - 1]} 元/時` }
   }
 
-  // 抓不到時，顯示第一句；太長就截斷
-  const first = text.split(/[;。]/).find((part) => part.trim()) ?? text
+  // 抓不到時，顯示第一句；太長就截斷。只有標點符號（例如「;」）時當作沒有提供
+  const first = text.split(/[;。]/).find((part) => part.trim()) ?? ''
   const short = first.trim()
+  if (!/[\p{L}\p{N}]/u.test(short)) return { label: '收費', text: '未提供' }
   return {
     label: '收費',
     text: short.length > SHORT_LENGTH ? `${short.slice(0, SHORT_LENGTH)}…` : short,

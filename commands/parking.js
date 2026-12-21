@@ -111,6 +111,11 @@ for (const city of cities) {
     .catch((error) => console.error(`${city.name}停車場資料預先載入失敗`, error.message))
 }
 
+// 使用者按下查詢、還在選位置時先抓即時車位，傳來位置時就不用等；失敗時查詢會再抓一次
+export const prefetchParking = () => {
+  for (const city of cities) city.loadSpaces().catch(() => {})
+}
+
 // 某個城市的資料抓不到時，仍然回覆其他城市的結果；即時車位抓不到時顯示「無即時資料」
 const loadCity = async (city) => {
   const [places, spaces] = await Promise.all([
@@ -126,6 +131,8 @@ const loadCity = async (city) => {
     spacesAt: spaces.at,
   }))
 }
+
+const isFull = (place) => place.availableCar !== null && Number(place.availableCar) === 0
 
 // 通知與聊天列表的預覽文字，例如「板橋車站地下停車場 剩 318 格、市民廣場地下停車場 已滿」
 const summary = (places) => {
@@ -165,7 +172,8 @@ export default async (event, location = event.message) => {
         distance: distance(place.lat, place.lng, latitude, longitude, 'K'),
       }))
       .filter((place) => place.distance <= NEARBY_KM)
-      .sort((a, b) => a.distance - b.distance)
+      // 已滿的停車場排到最後，其餘照距離排；附近有空位的停車場夠多時，就不會列出已滿的
+      .sort((a, b) => isFull(a) - isFull(b) || a.distance - b.distance)
       .slice(0, SHOW_PLACES)
 
     // 有城市的資料抓不到時，查不到可能只是少了那個城市的資料，不要說附近沒有停車場

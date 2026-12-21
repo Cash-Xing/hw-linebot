@@ -131,17 +131,27 @@ const cities = [
   },
 ]
 
-// 整理成 Map：站位 ID → 即將到站的班次 [{ routeId, goBack, seconds }]
+// 到站時間的狀態代碼（雙北相同），排序依照對使用者的參考價值
+const STATUSES = {
+  '-1': { text: '尚未發車', order: 1 },
+  '-3': { text: '末班已過', order: 2 },
+  '-4': { text: '今日停駛', order: 3 },
+  '-2': { text: '不停靠', order: 4 },
+}
+
+// 整理成 Map：站位 ID → 路線 [{ routeId, goBack, seconds }]，或沒有班次的 [{ routeId, goBack, status }]
 const groupEta = (records) => {
   const byStop = new Map()
   for (const record of records) {
-    // 只有純數字才是剩餘秒數；負數是狀態代碼（例如未發車、不停靠），略過
-    if (!/^\d+$/.test(record.estimate)) continue
+    // 純數字是剩餘秒數；負數是狀態代碼；其他格式略過
+    const isSeconds = /^\d+$/.test(record.estimate)
+    const status = STATUSES[record.estimate]
+    if (!isSeconds && !status) continue
     if (!byStop.has(record.stopId)) byStop.set(record.stopId, [])
     byStop.get(record.stopId).push({
       routeId: record.routeId,
       goBack: record.goBack,
-      seconds: Number(record.estimate),
+      ...(isSeconds ? { seconds: Number(record.estimate) } : { status }),
     })
   }
   return byStop
@@ -194,6 +204,11 @@ for (const city of cities) {
   })
 }
 
+// 使用者按下查詢、還在選位置時先抓到站資料，傳來位置時就不用等；失敗時查詢會再抓一次
+export const prefetchBus = () => {
+  for (const city of cities) city.loadEta().catch(() => {})
+}
+
 // 同一個實體站牌（stopLocationId，雙北共用同一套編號）可能有兩個城市的路線，合併成一個站牌
 const mergePlaces = (networks) => {
   const byLocation = new Map()
@@ -233,8 +248,11 @@ const etaText = (seconds) => {
 const summary = (stops) => {
   return stops
     .map((stop) => {
-      const buses = stop.buses.slice(0, 2).map((bus) => `${bus.route} ${bus.eta}`)
-      return `${stop.name}：${buses.length > 0 ? buses.join('、') : '目前沒有班車資訊'}`
+      const buses = stop.buses
+        .filter((bus) => !bus.status)
+        .slice(0, 2)
+        .map((bus) => `${bus.route} ${bus.eta}`)
+      return `${stop.name}：${buses.length > 0 ? buses.join('、') : '目前沒有班車在路上'}`
     })
     .join('；')
 }
@@ -303,20 +321,27 @@ export default async (event, location = event.message) => {
     )
     const routesByCity = new Map(networks.map(({ city, network }) => [city, network.routes]))
     const stops = nearest.map((place) => {
-      const buses = place.stops
-        .flatMap(({ city, id }) => {
-          const eta = etaByCity.get(city)
-          if (!eta) return []
-          // 扣掉抓取後經過的時間
-          const elapsed = Math.round((Date.now() - eta.at) / 1000)
-          return (eta.byStop.get(id) ?? []).map((bus) => ({
-            ...routeLabel(bus, routesByCity.get(city)),
-            seconds: bus.seconds - elapsed,
-          }))
-        })
-        // 略過已經離站的班次
+      const routes = place.stops.flatMap(({ city, id }) => {
+        const eta = etaByCity.get(city)
+        if (!eta) return []
+        // 扣掉抓取後經過的時間
+        const elapsed = Math.round((Date.now() - eta.at) / 1000)
+        return (eta.byStop.get(id) ?? []).map((bus) => ({
+          ...routeLabel(bus, routesByCity.get(city)),
+          ...(bus.status ? { status: bus.status } : { seconds: bus.seconds - elapsed }),
+        }))
+      })
+
+      // 在路上的班次照到站時間排；略過已經離站的
+      const running = routes
         .filter((bus) => bus.seconds >= 0)
         .sort((a, b) => a.seconds - b.seconds)
+        .map((bus) => ({ ...bus, eta: etaText(bus.seconds) }))
+      // 沒有班次的路線（尚未發車、末班已過等）排在後面，補滿剩下的位置
+      const idle = routes
+        .filter((bus) => bus.status)
+        .sort((a, b) => a.status.order - b.status.order || a.route.localeCompare(b.route, 'zh-TW'))
+        .map(({ status, ...bus }) => ({ ...bus, status: status.text, eta: status.text }))
 
       return {
         name: place.name,
@@ -324,10 +349,8 @@ export default async (event, location = event.message) => {
         lat: place.lat,
         lng: place.lng,
         distance: place.distance,
-        count: buses.length,
-        buses: buses.slice(0, SHOW_BUSES).map((bus) => {
-          return { ...bus, eta: etaText(bus.seconds) }
-        }),
+        count: running.length,
+        buses: [...running, ...idle].slice(0, SHOW_BUSES),
       }
     })
 

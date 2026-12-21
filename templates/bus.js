@@ -4,15 +4,18 @@ import { refreshAction } from '../utils/refresh.js'
 // 和圖文選單右邊的顏色一致
 const THEME = '#FB8C00'
 
-// 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）
-const etaStyle = (seconds) => {
+// 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）；
+// 沒有班次的路線（尚未發車、末班已過等）用淺灰色，和在路上的班次區分
+const etaStyle = (bus) => {
+  if (bus.status) return { color: '#9E9E9E', background: '#F5F5F5' }
+  const { seconds } = bus
   if (seconds < 60) return { color: '#C62828', background: '#FDECEA' }
   if (seconds <= 5 * 60) return { color: '#B26A00', background: '#FFF4E0' }
   return { color: '#616161', background: '#EEEEEE' }
 }
 
 const etaPill = (bus) => {
-  const { color, background } = etaStyle(bus.seconds)
+  const { color, background } = etaStyle(bus)
   return {
     type: 'box',
     layout: 'vertical',
@@ -34,11 +37,20 @@ const busRow = (bus) => {
     spacing: 'sm',
     alignItems: 'center',
     contents: [
-      { type: 'text', text: bus.route, weight: 'bold', size: 'sm', flex: 3, wrap: true },
+      {
+        type: 'text',
+        text: bus.route,
+        weight: 'bold',
+        size: 'sm',
+        flex: 3,
+        wrap: true,
+        // 沒有班次的路線文字淡一點
+        color: bus.status ? '#9E9E9E' : '#111111',
+      },
       {
         type: 'text',
         text: bus.destination || '方向未提供',
-        color: '#666666',
+        color: bus.status ? '#AAAAAA' : '#666666',
         size: 'sm',
         flex: 5,
         wrap: true,
@@ -60,7 +72,7 @@ export default (value, { latitude, longitude, etaAt }) => {
       : [
           {
             type: 'text',
-            text: '目前沒有即時班車資訊，可能是末班車已過或還沒發車',
+            text: '目前沒有這個站牌的到站資訊',
             color: '#aaaaaa',
             size: 'sm',
             wrap: true,
