@@ -1,14 +1,71 @@
-// 快取「抓取的結果」：同時來的查詢共用同一次抓取；過期後重新抓，失敗時下次再試
-export const cached = (load, ttl) => {
-  let entry = null
-  return () => {
-    if (!entry || Date.now() - entry.at > ttl) {
-      const promise = load()
-      entry = { at: Date.now(), promise }
-      promise.catch(() => {
-        if (entry?.promise === promise) entry = null
+// 快取「抓取的結果」：同時來的查詢共用同一次抓取；過期（ttl）後重新抓
+// options：
+// - background：已經有資料時，過期後先回傳舊資料、在背景重新抓，查詢不用等
+//   （站牌、停車場這種一天才更新一次的資料）；重新抓取失敗時一直沿用舊資料
+// - staleMs：重新抓取失敗時，沿用抓到後這麼久以內的舊資料（即時資料用，卡片上會顯示資料時間）
+// - retryMs：抓取失敗後，這段時間內不再重抓：有舊資料就用舊資料，沒有就直接回報同樣的錯誤
+//   （資料來源連不上時，查詢不用每次都等到逾時）
+// - label：記錄改用舊資料時，說明是哪一份資料
+// 背景更新一次只做一份：更新時新舊資料會同時在記憶體裡，好幾份同時更新會讓記憶體用量暴增
+let backgroundQueue = Promise.resolve()
+
+export const cached = (load, ttl, options = {}) => {
+  const { background = false, staleMs = 0, retryMs = 0, label = '資料' } = options
+  // 最近一次成功的結果 { at, value }、進行中的抓取、最近一次失敗 { at, error }
+  let saved = null
+  let pending = null
+  let failure = null
+  // 已經排進背景更新的佇列，還沒開始抓
+  let queued = false
+
+  // 抓取失敗時可以改用的舊資料
+  const fallback = () => {
+    if (!saved) return null
+    return background || Date.now() - saved.at <= staleMs ? saved : null
+  }
+
+  const refresh = () => {
+    pending ??= load()
+      .then((value) => {
+        saved = { at: Date.now(), value }
+        failure = null
+        return value
       })
+      .catch((error) => {
+        failure = { at: Date.now(), error }
+        if (fallback()) console.error(`${label}抓取失敗，暫時沿用舊資料`, error.message)
+        throw error
+      })
+      .finally(() => {
+        pending = null
+      })
+    return pending
+  }
+
+  const orFallback = (promise) => {
+    return promise.catch((error) => {
+      const old = fallback()
+      if (old) return old.value
+      throw error
+    })
+  }
+
+  return () => {
+    const now = Date.now()
+    if (saved && now - saved.at <= ttl) return Promise.resolve(saved.value)
+    const recentlyFailed = failure !== null && now - failure.at < retryMs
+    if (background && saved) {
+      if (!pending && !queued && !recentlyFailed) {
+        queued = true
+        backgroundQueue = backgroundQueue.then(() => {
+          queued = false
+          return refresh().catch(() => {})
+        })
+      }
+      return Promise.resolve(saved.value)
     }
-    return entry.promise
+    if (pending) return orFallback(pending)
+    if (recentlyFailed) return orFallback(Promise.reject(failure.error))
+    return orFallback(refresh())
   }
 }

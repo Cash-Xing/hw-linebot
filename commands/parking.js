@@ -1,8 +1,8 @@
-import axios from 'axios'
 import proj4 from 'proj4'
-import { parseParks } from '../utils/parkXml.js'
+import { parseEntrances, parseParks } from '../utils/parkXml.js'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
+import { getData, REALTIME_TIMEOUT_MS, STATIC_TIMEOUT_MS } from '../utils/http.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
 import { hourlyPrice } from '../utils/parkingFee.js'
@@ -41,6 +41,10 @@ const PAGE_SIZE = 1000
 // 停車場基本資料很少變動，快取一天；剩餘車位約每分鐘更新，快取 1 分鐘
 const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
 const SPACES_CACHE_MS = 60 * 1000
+// 剩餘車位抓不到時，沿用 10 分鐘內的上一份（卡片上會顯示資料時間）
+const SPACES_STALE_MS = 10 * 60 * 1000
+// 抓取失敗後，這段時間內不再重抓，資料來源連不上時查詢不用每次都等逾時
+const RETRY_MS = 60 * 1000
 // 只顯示這個距離內的停車場；查不到時可以擴大到 EXPAND_KM
 const NEARBY_KM = 3
 const EXPAND_KM = 5
@@ -48,10 +52,10 @@ const SHOW_PLACES = 5
 
 // 新北市的 API 每頁最多 1000 筆，一直抓到空頁為止
 // 每抓到一頁就用 map 整理成需要的格式（回傳 null 的略過），不保留原始資料，省記憶體
-const fetchNtpc = async (url, map) => {
+const fetchNtpc = async (url, map, timeout) => {
   const rows = []
   for (let page = 0; ; page++) {
-    const { data } = await axios.get(url, { params: { page, size: PAGE_SIZE } })
+    const data = await getData(url, { params: { page, size: PAGE_SIZE }, timeout })
     if (data.length === 0) return rows
     for (const value of data) {
       const row = map(value)
@@ -72,17 +76,21 @@ const PLACE_FIELDS = [
   'TW97Y',
   'TOTALCAR',
   'ChargingStation',
+  'EntranceCoord',
 ]
-const fetchTaipei = async (url, fields) => {
-  const { data } = await axios.get(url, { responseType: 'text' })
+const fetchTaipei = async (url, fields, timeout) => {
+  const data = await getData(url, { responseType: 'text', timeout })
   return parseParks(data, fields)
 }
 
-// 統一整理成 { id, name, address, payment, totalCar, hours, charging, lat, lng }，先轉好經緯度再快取
+// 統一整理成 { id, name, address, payment, totalCar, hours, charging, lat, lng, entrances }，先轉好經緯度再快取
 // hours 是營業時間（原始寫法）；charging 是有沒有充電樁（新北市沒有這個資料，是 null）
+// entrances 是入口座標 [{ lat, lng }]（只有臺北市有，沒有的話不放這個欄位）
 const toPlace = (value, address) => {
   const [lng, lat] = proj4('EPSG:3826', 'EPSG:4326', [Number(value.TW97X), Number(value.TW97Y)])
+  const entrances = parseEntrances(value.EntranceCoord, lat, lng)
   return {
+    ...(entrances.length > 0 ? { entrances } : {}),
     id: value.ID,
     name: value.NAME,
     address,
@@ -105,30 +113,47 @@ const toSpace = (value) => {
 }
 const toSpaces = (pairs) => ({ at: Date.now(), byId: new Map(pairs) })
 
+// tdx 是 TDX 的縣市代碼：開放資料抓不到時，改查 TDX 的停車場資料
+// 停車場基本資料一天更新一次；已經有資料時在背景更新，抓不到就繼續用舊的
+const PLACES_OPTIONS = { background: true, retryMs: RETRY_MS }
 const cities = [
   {
     name: '新北市',
-    loadPlaces: cached(async () => {
-      return fetchNtpc(NTPC_PLACES_URL, (value) => {
-        return hasCarSpaces(value) ? toPlace(value, value.ADDRESS) : null
-      })
-    }, PLACES_CACHE_MS),
-    fetchSpaces: async () => toSpaces(await fetchNtpc(NTPC_SPACES_URL, toSpace)),
+    tdx: 'NewTaipei',
+    loadPlaces: cached(
+      async () => {
+        return fetchNtpc(
+          NTPC_PLACES_URL,
+          (value) => (hasCarSpaces(value) ? toPlace(value, value.ADDRESS) : null),
+          STATIC_TIMEOUT_MS,
+        )
+      },
+      PLACES_CACHE_MS,
+      { ...PLACES_OPTIONS, label: '新北市停車場資料' },
+    ),
+    fetchSpaces: async () => {
+      return toSpaces(await fetchNtpc(NTPC_SPACES_URL, toSpace, REALTIME_TIMEOUT_MS))
+    },
   },
   {
     name: '臺北市',
-    loadPlaces: cached(async () => {
-      const rows = await fetchTaipei(TPE_PLACES_URL, PLACE_FIELDS)
-      return rows.filter(hasCarSpaces).map((value) => {
-        // 臺北市的地址沒有寫縣市與行政區，補上才看得出位置
-        const address = /^(臺北市|台北市)/.test(value.ADDRESS)
-          ? value.ADDRESS
-          : `臺北市${value.AREA ?? ''}${value.ADDRESS ?? ''}`
-        return toPlace(value, address)
-      })
-    }, PLACES_CACHE_MS),
+    tdx: 'Taipei',
+    loadPlaces: cached(
+      async () => {
+        const rows = await fetchTaipei(TPE_PLACES_URL, PLACE_FIELDS, STATIC_TIMEOUT_MS)
+        return rows.filter(hasCarSpaces).map((value) => {
+          // 臺北市的地址沒有寫縣市與行政區，補上才看得出位置
+          const address = /^(臺北市|台北市)/.test(value.ADDRESS)
+            ? value.ADDRESS
+            : `臺北市${value.AREA ?? ''}${value.ADDRESS ?? ''}`
+          return toPlace(value, address)
+        })
+      },
+      PLACES_CACHE_MS,
+      { ...PLACES_OPTIONS, label: '臺北市停車場資料' },
+    ),
     fetchSpaces: async () => {
-      const rows = await fetchTaipei(TPE_SPACES_URL, ['ID', 'AVAILABLECAR'])
+      const rows = await fetchTaipei(TPE_SPACES_URL, ['ID', 'AVAILABLECAR'], REALTIME_TIMEOUT_MS)
       return toSpaces(rows.map(toSpace).filter(Boolean))
     },
   },
@@ -145,16 +170,21 @@ export const TREND_POLL_MS = 5 * 60 * 1000
 
 for (const city of cities) {
   city.history = []
-  city.loadSpaces = cached(async () => {
-    const spaces = await city.fetchSpaces()
-    const last = city.history.at(-1)
-    if (!last || spaces.at - last.at >= TREND_SAVE_MS) {
-      city.history.push(spaces)
-      // 只留下算變化用得到的部分
-      while (spaces.at - city.history[0].at > TREND_WINDOW_MS + TREND_SAVE_MS) city.history.shift()
-    }
-    return spaces
-  }, SPACES_CACHE_MS)
+  city.loadSpaces = cached(
+    async () => {
+      const spaces = await city.fetchSpaces()
+      const last = city.history.at(-1)
+      if (!last || spaces.at - last.at >= TREND_SAVE_MS) {
+        city.history.push(spaces)
+        // 只留下算變化用得到的部分
+        while (spaces.at - city.history[0].at > TREND_WINDOW_MS + TREND_SAVE_MS)
+          city.history.shift()
+      }
+      return spaces
+    },
+    SPACES_CACHE_MS,
+    { staleMs: SPACES_STALE_MS, retryMs: RETRY_MS, label: `${city.name}剩餘車位` },
+  )
 }
 
 // 用來比較的舊資料：30 分鐘內最舊、而且至少 10 分鐘前的那一份；沒有就回傳 null
@@ -418,20 +448,43 @@ export default async (event, query = event.message) => {
       query.city && !DOUBLE_TAIPEI.includes(query.city) && hasTdxKey() ? query.city : null
 
     // 雙北的資料一律查（在雙北邊界附近也找得到）；雙北以外再加上該縣市的 TDX 資料
+    const tdxSource = (area) => ({
+      name: `${cityName(area)}（TDX）`,
+      area,
+      load: () => loadTdxCity(area, query, radius),
+    })
     const sources = [
-      ...cities.map((city) => ({ name: city.name, load: () => loadCity(city) })),
-      ...(tdxCity
-        ? [{ name: cityName(tdxCity), tdx: true, load: () => loadTdxCity(tdxCity, query, radius) }]
-        : []),
+      ...cities.map((city) => ({ name: city.name, city, load: () => loadCity(city) })),
+      ...(tdxCity ? [tdxSource(tdxCity)] : []),
     ]
     const results = await Promise.allSettled(sources.map((source) => source.load()))
+    // 雙北的開放資料抓不到、查詢位置又在那個城市時，改查 TDX 的停車場（新北市的 TDX 資料沒有即時車位）
+    const backups = cities
+      .filter((city, i) => results[i].status === 'rejected' && city.tdx === query.city)
+      .filter(() => hasTdxKey() && !tdxCity)
+      .map((city) => tdxSource(city.tdx))
+    if (backups.length > 0) {
+      sources.push(...backups)
+      results.push(...(await Promise.allSettled(backups.map((source) => source.load()))))
+    }
     results.forEach((result, i) => {
       if (result.status === 'rejected') {
         console.error(`${sources[i].name}停車場資料抓取失敗`, result.reason?.message)
       }
     })
     const loaded = results.filter((result) => result.status === 'fulfilled')
-    const tdxError = results.find((result, i) => sources[i].tdx && result.status === 'rejected')
+    const failed = sources.filter((source, i) => results[i].status === 'rejected')
+    const tdxFailed = failed.find((source) => source.area)
+    const tdxError = tdxFailed && results[sources.indexOf(tdxFailed)].reason
+    // 抓不到、也沒有改用 TDX 補上的資料
+    const isPartial = failed.some((source) => {
+      return (
+        !source.city ||
+        !sources.some((other, i) => {
+          return other.area === source.city.tdx && results[i].status === 'fulfilled'
+        })
+      )
+    })
 
     if (loaded.length === 0) {
       await event.reply('停車場資料暫時無法取得，請稍後再試')
@@ -449,10 +502,10 @@ export default async (event, query = event.message) => {
 
     // 有資料抓不到時，查不到可能只是少了那部分資料，不要說附近沒有停車場
     if (nearest.length === 0 && tdxError) {
-      await event.reply(tdxUnavailableText('雙北以外的停車場資料', tdxError.reason))
+      await event.reply(tdxUnavailableText(`${cityName(tdxFailed.area)}的停車場資料`, tdxError))
       return
     }
-    if (nearest.length === 0 && loaded.length < sources.length) {
+    if (nearest.length === 0 && isPartial) {
       await event.reply('部分停車場資料暫時無法取得，請稍後再試')
       return
     }

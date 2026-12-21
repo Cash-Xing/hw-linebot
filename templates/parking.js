@@ -1,3 +1,4 @@
+import { distance } from '../utils/distance.js'
 import { formatDistanceDrive, formatServiceTime, formatTime } from '../utils/format.js'
 import { summarizeFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
@@ -108,8 +109,23 @@ const KINDS = {
   },
 }
 
+// 導航的目的地：有入口座標時，導航到離查詢位置最近的入口（大型停車場的入口常在另一條路上）
+// 回傳 { lat, lng, isEntrance, uri }
+const navigation = (value, query) => {
+  const entrances = value.entrances ?? []
+  const away = (point) => distance(point.lat, point.lng, query.latitude, query.longitude, 'K')
+  const target =
+    entrances.length > 0
+      ? entrances.reduce((best, entrance) => (away(entrance) < away(best) ? entrance : best))
+      : value
+  return {
+    isEntrance: entrances.length > 0,
+    uri: `https://www.google.com/maps/dir/?api=1&destination=${coords(target)}`,
+  }
+}
+
 // 分享的文字：名稱、空位、收費、地址與導航連結（網址太長時先拿掉地址與收費）
-const shareText = (value, kind, fee) => {
+const shareText = (value, kind, fee, nav) => {
   const spaces =
     value.availableCar === null
       ? ''
@@ -119,7 +135,7 @@ const shareText = (value, kind, fee) => {
     { text: spaces },
     { text: fee.text !== '未提供' ? `${fee.label}：${fee.text}` : '', optional: true },
     { text: value.address ? `${KINDS[kind].addressLabel}：${value.address}` : '', optional: true },
-    { text: `導航：https://www.google.com/maps/dir/?api=1&destination=${coords(value)}` },
+    { text: `${nav.isEntrance ? '導航到入口' : '導航'}：${nav.uri}` },
   ])
 }
 
@@ -128,6 +144,7 @@ export default (value, query, kind = 'parking') => {
   const status = parkingStatus(value.availableCar, value.totalCar)
   const fee = summarizeFee(value.payment)
   const hours = formatServiceTime(value.hours)
+  const nav = navigation(value, query)
 
   const body = [
     { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true, color: '#212121' },
@@ -181,7 +198,7 @@ export default (value, query, kind = 'parking') => {
       THEME,
       KINDS[kind].title,
       formatDistanceDrive(value.distance),
-      shareText(value, kind, fee),
+      shareText(value, kind, fee, nav),
     ),
     body: { type: 'box', layout: 'vertical', contents: body },
     footer: {
@@ -202,8 +219,8 @@ export default (value, query, kind = 'parking') => {
           height: 'sm',
           action: {
             type: 'uri',
-            label: '開始導航',
-            uri: `https://www.google.com/maps/dir/?api=1&destination=${value.lat},${value.lng}`,
+            label: nav.isEntrance ? '導航到入口' : '開始導航',
+            uri: nav.uri,
           },
         },
       ],

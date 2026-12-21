@@ -13,7 +13,7 @@ import {
   rememberLocation,
   takeLocationRequest,
 } from './utils/locationRequest.js'
-import { parseRefresh, parseRoute } from './utils/refresh.js'
+import { parseRefresh, parseRoute, quickReplyItem, refreshAction } from './utils/refresh.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
@@ -57,6 +57,36 @@ const runQuery = (event, kind, location, note) => {
   commands[kind](target, location)
 }
 
+// 地名有好幾個地點時（例如「新光三越」有好幾家分店），列出來請使用者選，點了直接查詢
+// 仍然在等使用者傳位置：也可以改傳位置，或換個地名
+const PLACE_KINDS = { parking: '停車場', bus: '公車站牌', street: '路邊停車格', line: '公車站牌' }
+const MAX_LABEL = 20
+const askPlace = async (event, kind, text, places, extra) => {
+  expectLocation(event.source.userId, kind, extra)
+  const lines = places.map((place, i) => {
+    return `${i + 1}. ${place.label}${place.kind ? `・${place.kind}` : ''}`
+  })
+  const target = extra.route ? `經過 ${extra.route} 的站牌` : PLACE_KINDS[kind]
+  const items = places.map((place, i) => {
+    // 按鈕文字最多 20 字，例如「1. 新光三越・士林區」
+    const label = `${i + 1}. ${place.name}${place.district ? `・${place.district}` : ''}`
+    const { latitude, longitude, city } = place
+    const action = refreshAction(
+      kind,
+      { latitude, longitude, city, route: extra.route },
+      `查詢「${place.label}」附近的${target}`,
+      label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label,
+    )
+    return quickReplyItem(action)
+  })
+  items.push({ type: 'action', action: { type: 'location', label: '傳送位置' } })
+  await event.reply({
+    type: 'text',
+    text: [`「${text}」找到好幾個地點，要查哪一個？`, ...lines, OSM_ATTRIBUTION].join('\n'),
+    quickReply: { items },
+  })
+}
+
 // 使用者在等待傳位置時輸入文字，當作地名查詢
 // extra 是查詢的其他條件，例如 { route: '307' }
 const searchPlace = async (event, kind, text, extra = {}) => {
@@ -71,8 +101,8 @@ const searchPlace = async (event, kind, text, extra = {}) => {
   }
   showLoading(event)
   try {
-    const place = await geocode(text)
-    if (!place) {
+    const places = await geocode(text)
+    if (places.length === 0) {
       await askLocation(
         event,
         kind,
@@ -81,8 +111,12 @@ const searchPlace = async (event, kind, text, extra = {}) => {
       )
       return
     }
+    if (places.length > 1) {
+      await askPlace(event, kind, text, places, extra)
+      return
+    }
     takeLocationRequest(event.source.userId)
-    const { latitude, longitude, label, city } = place
+    const { latitude, longitude, label, city } = places[0]
     runQuery(
       event,
       kind,
@@ -190,6 +224,8 @@ bot.on('follow', (event) => {
 bot.on('postback', (event) => {
   const refresh = parseRefresh(event.postback.data)
   if (refresh) {
+    // 已經查詢了（例如從好幾個地點裡選了一個），不再把接下來打的字當成地名
+    takeLocationRequest(event.source.userId)
     runQuery(event, refresh.action, refresh.location)
     return
   }
