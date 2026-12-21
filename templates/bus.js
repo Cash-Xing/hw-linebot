@@ -1,77 +1,147 @@
+import { formatDistance, formatTime } from '../utils/format.js'
+
+// 和圖文選單右邊的顏色一致
+const THEME = '#FB8C00'
+
+// 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）
+const etaStyle = (seconds) => {
+  if (seconds < 60) return { color: '#C62828', background: '#FDECEA' }
+  if (seconds <= 5 * 60) return { color: '#B26A00', background: '#FFF4E0' }
+  return { color: '#616161', background: '#EEEEEE' }
+}
+
+const etaPill = (bus) => {
+  const { color, background } = etaStyle(bus.seconds)
+  return {
+    type: 'box',
+    layout: 'vertical',
+    flex: 0,
+    backgroundColor: background,
+    cornerRadius: 'xxl',
+    paddingStart: '8px',
+    paddingEnd: '8px',
+    paddingTop: '2px',
+    paddingBottom: '2px',
+    contents: [{ type: 'text', text: bus.eta, color, size: 'xs', weight: 'bold', align: 'center' }],
+  }
+}
+
 const busRow = (bus) => {
   return {
     type: 'box',
-    layout: 'baseline',
+    layout: 'horizontal',
     spacing: 'sm',
+    alignItems: 'center',
     contents: [
+      { type: 'text', text: bus.route, weight: 'bold', size: 'sm', flex: 3, wrap: true },
       {
         type: 'text',
-        text: bus.route,
-        weight: 'bold',
-        size: 'sm',
-        flex: 2,
-        wrap: true,
-      },
-      {
-        type: 'text',
-        text: bus.destination || '未提供',
+        text: bus.destination || '方向未提供',
         color: '#666666',
         size: 'sm',
-        flex: 4,
+        flex: 5,
         wrap: true,
       },
-      {
-        type: 'text',
-        text: bus.eta,
-        weight: 'bold',
-        size: 'sm',
-        align: 'end',
-        flex: 2,
-        wrap: true,
-      },
+      etaPill(bus),
     ],
   }
 }
 
-export default (value) => {
+// location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的抓取時間
+export default (value, { latitude, longitude, etaAt }) => {
+  const subtitle = [value.address, value.count > 0 ? `共 ${value.count} 班車在路上` : '']
+    .filter(Boolean)
+    .join('・')
+
+  const buses =
+    value.buses.length > 0
+      ? value.buses.map((bus) => busRow(bus))
+      : [
+          {
+            type: 'text',
+            text: '目前沒有即時班車資訊，可能是末班車已過或還沒發車',
+            color: '#aaaaaa',
+            size: 'sm',
+            wrap: true,
+          },
+        ]
+
   return {
     type: 'bubble',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: THEME,
+      paddingTop: '10px',
+      paddingBottom: '10px',
+      contents: [
+        {
+          type: 'text',
+          text: `公車站牌・${formatDistance(value.distance)}`,
+          color: '#FFFFFF',
+          size: 'sm',
+          weight: 'bold',
+        },
+      ],
+    },
     body: {
       type: 'box',
       layout: 'vertical',
       contents: [
+        { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true },
+        ...(subtitle
+          ? [
+              {
+                type: 'text',
+                text: subtitle,
+                color: '#888888',
+                size: 'xs',
+                margin: 'sm',
+                wrap: true,
+              },
+            ]
+          : []),
+        { type: 'separator', margin: 'md' },
+        { type: 'box', layout: 'vertical', margin: 'md', spacing: 'md', contents: buses },
         {
           type: 'text',
-          text: value.name,
-          weight: 'bold',
-          size: 'lg',
-          wrap: true,
-        },
-        {
-          type: 'text',
-          text: `${Math.round(value.distance * 1000)} 公尺 ・ 共 ${value.count} 班即將經過`,
-          color: '#888888',
-          size: 'sm',
-          margin: 'sm',
-          wrap: true,
-        },
-        {
-          type: 'box',
-          layout: 'vertical',
+          text: `到站時間更新於 ${formatTime(etaAt)}`,
+          size: 'xxs',
+          color: '#aaaaaa',
           margin: 'lg',
-          spacing: 'sm',
-          contents:
-            value.buses.length > 0
-              ? value.buses.map((bus) => busRow(bus))
-              : [
-                  {
-                    type: 'text',
-                    text: '目前沒有即時班車資訊',
-                    color: '#aaaaaa',
-                    size: 'sm',
-                    wrap: true,
-                  },
-                ],
+        },
+      ],
+    },
+    footer: {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'button',
+          style: 'secondary',
+          height: 'sm',
+          action: {
+            type: 'uri',
+            label: '站牌位置',
+            uri: `https://www.google.com/maps/search/?api=1&query=${value.lat},${value.lng}`,
+          },
+        },
+        {
+          type: 'button',
+          style: 'primary',
+          color: THEME,
+          height: 'sm',
+          action: {
+            type: 'postback',
+            label: '重新整理',
+            displayText: '重新整理附近公車',
+            data: new URLSearchParams({
+              action: 'bus',
+              lat: latitude.toFixed(6),
+              lng: longitude.toFixed(6),
+            }).toString(),
+          },
         },
       ],
     },

@@ -36,6 +36,22 @@ bot.on('message', (event) => {
   }
 })
 
+// 公車卡片的「重新整理」按鈕：資料裡帶著當初查詢的位置，不用再傳一次位置
+bot.on('postback', (event) => {
+  const params = new URLSearchParams(event.postback.data)
+  const latitude = Number(params.get('lat'))
+  const longitude = Number(params.get('lng'))
+  const isValid =
+    params.get('lat') !== null &&
+    params.get('lng') !== null &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180
+
+  if (params.get('action') === 'bus' && isValid) {
+    commandBus(event, { latitude, longitude })
+  }
+})
+
 bot.listen('/', process.env.PORT || 3000, () => {
   console.log('機器人啟動')
 })

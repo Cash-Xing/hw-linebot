@@ -2,6 +2,7 @@ import axios from 'axios'
 import { gunzipSync } from 'node:zlib'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
+import { altText } from '../utils/format.js'
 import templateBus from '../templates/bus.js'
 
 // 新北市：公車站位資訊（每一筆是「某路線在某一站」，同一個站牌會有很多筆）、
@@ -57,7 +58,7 @@ const fetchTaipei = async (url) => {
 }
 
 // 兩個城市的欄位名稱只差大小寫，統一整理成同樣的格式
-// 站位：{ id, locationId, name, lat, lng }；路線：{ id, name, departure, destination }
+// 站位：{ id, locationId, name, address, lat, lng }；路線：{ id, name, departure, destination }
 // 到站：{ stopId, routeId, goBack, estimate }
 const cities = [
   {
@@ -72,6 +73,7 @@ const cities = [
           id: String(stop.id),
           locationId: String(stop.stoplocationid),
           name: stop.namezh,
+          address: stop.address,
           lat: Number(stop.latitude),
           lng: Number(stop.longitude),
         })),
@@ -105,6 +107,7 @@ const cities = [
           id: String(stop.Id),
           locationId: String(stop.stopLocationId),
           name: stop.nameZh,
+          address: stop.address,
           lat: Number(stop.latitude),
           lng: Number(stop.longitude),
         })),
@@ -199,6 +202,8 @@ const mergePlaces = (networks) => {
       if (!byLocation.has(stop.locationId)) {
         byLocation.set(stop.locationId, {
           name: stop.name,
+          // 地址後面有方向，例如「鄭州路8號(向東)」，用來分辨同名的站牌；拿掉開頭的縣市
+          address: (stop.address ?? '').replace(/^(新北市|臺北市|台北市)/, ''),
           lat: stop.lat,
           lng: stop.lng,
           stops: [],
@@ -221,12 +226,23 @@ const routeLabel = (bus, routes) => {
 }
 
 const etaText = (seconds) => {
-  return seconds < 60 ? '進站中' : `${Math.round(seconds / 60)} 分鐘`
+  return seconds < 60 ? '進站中' : `${Math.round(seconds / 60)} 分`
 }
 
-export default async (event) => {
+// 通知與聊天列表的預覽文字，例如「捷運公館站：208 往 新店 3 分、254 往 大鵬新城 6 分」
+const summary = (stops) => {
+  return stops
+    .map((stop) => {
+      const buses = stop.buses.slice(0, 2).map((bus) => `${bus.route} ${bus.eta}`)
+      return `${stop.name}：${buses.length > 0 ? buses.join('、') : '目前沒有班車資訊'}`
+    })
+    .join('；')
+}
+
+// location 預設是使用者傳的位置訊息；按「重新整理」時由 postback 帶入
+export default async (event, location = event.message) => {
   try {
-    const { latitude, longitude } = event.message
+    const { latitude, longitude } = location
 
     // 某個城市的資料抓不到時，仍然用其他城市的資料回覆
     const results = await Promise.allSettled(cities.map((city) => city.loadStops()))
@@ -281,6 +297,10 @@ export default async (event) => {
       return
     }
 
+    // 卡片上顯示的更新時間，取用到的資料裡最舊的一份
+    const etaAt = Math.min(
+      ...[...etaByCity.values()].filter((eta) => eta !== null).map((eta) => eta.at),
+    )
     const routesByCity = new Map(networks.map(({ city, network }) => [city, network.routes]))
     const stops = nearest.map((place) => {
       const buses = place.stops
@@ -300,20 +320,23 @@ export default async (event) => {
 
       return {
         name: place.name,
+        address: place.address,
+        lat: place.lat,
+        lng: place.lng,
         distance: place.distance,
         count: buses.length,
-        buses: buses.slice(0, SHOW_BUSES).map(({ seconds, ...bus }) => {
-          return { ...bus, eta: etaText(seconds) }
+        buses: buses.slice(0, SHOW_BUSES).map((bus) => {
+          return { ...bus, eta: etaText(bus.seconds) }
         }),
       }
     })
 
     await event.reply({
       type: 'flex',
-      altText: '附近公車站牌查詢結果',
+      altText: altText(`附近公車：${summary(stops)}`),
       contents: {
         type: 'carousel',
-        contents: stops.map((value) => templateBus(value)),
+        contents: stops.map((value) => templateBus(value, { latitude, longitude, etaAt })),
       },
     })
   } catch (error) {

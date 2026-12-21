@@ -3,7 +3,8 @@ import proj4 from 'proj4'
 import { XMLParser } from 'fast-xml-parser'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
-import templateParking from '../templates/parking.js'
+import { altText, formatDistance } from '../utils/format.js'
+import templateParking, { parkingStatus } from '../templates/parking.js'
 
 // 停車場的座標是 TWD97 (TM2) 平面座標，要先轉成經緯度才能算距離
 proj4.defs(
@@ -66,13 +67,16 @@ const toPlace = (value, address) => {
 // 略過沒有座標，以及沒有汽車位的停車場（例如機車或大型車專用）
 const hasCarSpaces = (value) => value.TW97X && value.TW97Y && Number(value.TOTALCAR) > 0
 
-// 剩餘車位：負數（例如 -9）代表沒有提供即時車位
+// 剩餘車位：負數（例如 -9）代表沒有提供即時車位；at 是抓取時間，顯示在卡片上
 const toSpaces = (rows) => {
-  return new Map(
-    rows
-      .filter((value) => Number(value.AVAILABLECAR) >= 0)
-      .map((value) => [value.ID, value.AVAILABLECAR]),
-  )
+  return {
+    at: Date.now(),
+    byId: new Map(
+      rows
+        .filter((value) => Number(value.AVAILABLECAR) >= 0)
+        .map((value) => [value.ID, value.AVAILABLECAR]),
+    ),
+  }
 }
 
 const cities = [
@@ -113,13 +117,32 @@ const loadCity = async (city) => {
     city.loadPlaces(),
     city.loadSpaces().catch((error) => {
       console.error(`${city.name}即時車位資料抓取失敗`, error.message)
-      return new Map()
+      return { at: null, byId: new Map() }
     }),
   ])
-  return places.map((place) => ({ ...place, availableCar: spaces.get(place.id) ?? null }))
+  return places.map((place) => ({
+    ...place,
+    availableCar: spaces.byId.get(place.id) ?? null,
+    spacesAt: spaces.at,
+  }))
 }
 
-export default async (event) => {
+// 通知與聊天列表的預覽文字，例如「板橋車站地下停車場 剩 318 格、市民廣場地下停車場 已滿」
+const summary = (places) => {
+  return places
+    .map((place) => {
+      const status = parkingStatus(place.availableCar, place.totalCar)
+      const spaces =
+        place.availableCar === null || Number(place.availableCar) === 0
+          ? status.text
+          : `剩 ${place.availableCar} 格`
+      return `${place.name}（${formatDistance(place.distance)}）${spaces}`
+    })
+    .join('、')
+}
+
+// location 預設是使用者傳的位置訊息
+export default async (event, location = event.message) => {
   try {
     const results = await Promise.allSettled(cities.map(loadCity))
     results.forEach((result, i) => {
@@ -134,8 +157,8 @@ export default async (event) => {
       return
     }
 
-    const { latitude, longitude } = event.message
-    const bubbles = loaded
+    const { latitude, longitude } = location
+    const nearest = loaded
       .flatMap((result) => result.value)
       .map((place) => ({
         ...place,
@@ -144,15 +167,14 @@ export default async (event) => {
       .filter((place) => place.distance <= NEARBY_KM)
       .sort((a, b) => a.distance - b.distance)
       .slice(0, SHOW_PLACES)
-      .map((place) => templateParking(place))
 
     // 有城市的資料抓不到時，查不到可能只是少了那個城市的資料，不要說附近沒有停車場
-    if (bubbles.length === 0 && loaded.length < cities.length) {
+    if (nearest.length === 0 && loaded.length < cities.length) {
       await event.reply('部分停車場資料暫時無法取得，請稍後再試')
       return
     }
 
-    if (bubbles.length === 0) {
+    if (nearest.length === 0) {
       await event.reply(
         `附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供臺北市與新北市的停車場資料）`,
       )
@@ -161,10 +183,10 @@ export default async (event) => {
 
     await event.reply({
       type: 'flex',
-      altText: '附近汽車停車場查詢結果',
+      altText: altText(`附近停車場：${summary(nearest)}`),
       contents: {
         type: 'carousel',
-        contents: bubbles,
+        contents: nearest.map((place) => templateParking(place)),
       },
     })
   } catch (error) {
