@@ -1,23 +1,35 @@
-// 卡片上的「重新整理」按鈕：postback 資料裡帶著當初查詢的位置，按下後不用再傳一次位置
-// 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung（city 是 TDX 縣市代碼，可省略）
+// 卡片上的「重新整理」等按鈕：postback 資料裡帶著當初查詢的位置，按下後不用再傳一次位置
+// 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung&r=3&sort=cheap
+// city 是 TDX 縣市代碼；r 是查詢半徑（公里）；sort 是停車場的排序方式；後面三個都可省略
 import { CITY_CODES } from './tdx.js'
 
-const ACTIONS = ['parking', 'bus']
+// parking 汽車停車場、bus 公車、street 路邊停車格
+const ACTIONS = ['parking', 'bus', 'street']
+export const RADII = [1, 3, 5]
+// cheap 最便宜、available 只看有空位；沒有就是照距離
+export const SORTS = ['cheap', 'available']
 
 // 產生按鈕的 postback action；displayText 會以使用者的名義顯示在聊天室
-export const refreshAction = (action, { latitude, longitude, city }, displayText) => {
+// query 是 { latitude, longitude, city, radius, sort }
+export const refreshAction = (action, query, displayText, label = '重新整理') => {
+  const { latitude, longitude, city, radius, sort } = query
   return {
     type: 'postback',
-    label: '重新整理',
+    label,
     displayText,
     data: new URLSearchParams({
       action,
       lat: latitude.toFixed(6),
       lng: longitude.toFixed(6),
       ...(city ? { city } : {}),
+      ...(radius ? { r: String(radius) } : {}),
+      ...(sort ? { sort } : {}),
     }).toString(),
   }
 }
+
+// 放在訊息下方的快速回覆按鈕
+export const quickReplyItem = (action) => ({ type: 'action', action })
 
 // 解析 postback 資料；格式不對（例如被竄改）時回傳 null
 export const parseRefresh = (data) => {
@@ -35,5 +47,42 @@ export const parseRefresh = (data) => {
 
   // 縣市只接受已知的代碼，不認得就當作沒有
   const city = CITY_CODES.includes(params.get('city')) ? params.get('city') : null
-  return { action, location: { latitude, longitude, city } }
+  // 半徑與排序也只接受固定的值
+  const radius = RADII.includes(Number(params.get('r'))) ? Number(params.get('r')) : null
+  const sort = SORTS.includes(params.get('sort')) ? params.get('sort') : null
+  return { action, location: { latitude, longitude, city, radius, sort } }
+}
+
+// ---- 公車卡片上點路線：看這條路線的詳細 ----
+// 資料格式：action=route&area=Taichung&route=TXG12&dir=0&stop=TXG11631&sub=TXG12
+// area 是 tpe（臺北市）、ntpc（新北市）、TDX 縣市代碼或 InterCity（公路客運）；sub 是 TDX 的子路線，可省略
+const ROUTE_AREAS = ['tpe', 'ntpc', ...CITY_CODES, 'InterCity']
+const isId = (text) => /^[\w-]{1,40}$/.test(text ?? '')
+
+export const routeAction = ({ area, route, dir, stop, sub }, displayText, label = '路線詳細') => {
+  return {
+    type: 'postback',
+    label,
+    displayText,
+    data: new URLSearchParams({
+      action: 'route',
+      area,
+      route,
+      dir,
+      stop,
+      ...(sub ? { sub } : {}),
+    }).toString(),
+  }
+}
+
+// 解析路線詳細的 postback 資料；格式不對時回傳 null
+export const parseRoute = (data) => {
+  const params = new URLSearchParams(data)
+  const [area, route, dir, stop, sub] = ['area', 'route', 'dir', 'stop', 'sub'].map((name) =>
+    params.get(name),
+  )
+  if (params.get('action') !== 'route' || !ROUTE_AREAS.includes(area)) return null
+  if (!isId(route) || !isId(stop) || !['0', '1'].includes(dir)) return null
+  if (sub !== null && !isId(sub)) return null
+  return { area, route, dir, stop, sub }
 }

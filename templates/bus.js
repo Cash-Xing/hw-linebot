@@ -1,9 +1,9 @@
 import { formatDistance, formatTime } from '../utils/format.js'
-import { refreshAction } from '../utils/refresh.js'
+import { refreshAction, routeAction } from '../utils/refresh.js'
 import tdxCredit from './tdxCredit.js'
 
 // 和圖文選單右邊的顏色一致
-const THEME = '#FB8C00'
+export const THEME = '#FB8C00'
 
 // 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）；
 // 沒有班次的路線（尚未發車、末班已過等）用淺灰色，和在路上的班次區分
@@ -15,7 +15,7 @@ const etaStyle = (bus) => {
   return { color: '#616161', background: '#EEEEEE' }
 }
 
-const etaPill = (bus) => {
+export const etaPill = (bus) => {
   const { color, background } = etaStyle(bus)
   return {
     type: 'box',
@@ -31,12 +31,18 @@ const etaPill = (bus) => {
   }
 }
 
+// 點一下可以看這條路線的詳細（車子現在在哪、還有幾站）
 const busRow = (bus) => {
   return {
     type: 'box',
     layout: 'horizontal',
     spacing: 'sm',
     alignItems: 'center',
+    ...(bus.detail
+      ? {
+          action: routeAction(bus.detail, `查看 ${bus.route} ${bus.destination}`.trim()),
+        }
+      : {}),
     contents: [
       {
         type: 'text',
@@ -119,7 +125,8 @@ export default (value, { location, etaAt }) => {
         { type: 'box', layout: 'vertical', margin: 'md', spacing: 'md', contents: buses },
         {
           type: 'text',
-          text: `到站時間更新於 ${formatTime(etaAt)}`,
+          // 提示可以點路線
+          text: `到站時間更新於 ${formatTime(etaAt)}${value.buses.length > 0 ? '・點路線看詳細' : ''}`,
           size: 'xxs',
           color: '#aaaaaa',
           margin: 'lg',

@@ -5,6 +5,9 @@ import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
+import { hourlyPrice } from '../utils/parkingFee.js'
+import { quickReplyItem, refreshAction } from '../utils/refresh.js'
+import { hasStreetData } from './street.js'
 import {
   boundsFilter,
   anyOfFilter,
@@ -14,7 +17,7 @@ import {
   DOUBLE_TAIPEI,
   hasTdxKey,
   tdxGet,
-  TdxUnavailableError,
+  tdxUnavailableText,
 } from '../utils/tdx.js'
 
 // 停車場的座標是 TWD97 (TM2) 平面座標，要先轉成經緯度才能算距離
@@ -37,8 +40,9 @@ const PAGE_SIZE = 1000
 // 停車場基本資料很少變動，快取一天；剩餘車位約每分鐘更新，快取 1 分鐘
 const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
 const SPACES_CACHE_MS = 60 * 1000
-// 只顯示這個距離內的停車場
+// 只顯示這個距離內的停車場；查不到時可以擴大到 EXPAND_KM
 const NEARBY_KM = 3
+const EXPAND_KM = 5
 const SHOW_PLACES = 5
 
 // 新北市的 API 每頁最多 1000 筆，一直抓到空頁為止
@@ -124,7 +128,7 @@ for (const city of cities) {
 
 // 使用者按下查詢、還在選位置時先抓即時車位，傳來位置時就不用等；失敗時查詢會再抓一次
 export const prefetchParking = () => {
-  for (const city of cities) city.loadSpaces().catch(() => {})
+  return Promise.allSettled(cities.map((city) => city.loadSpaces()))
 }
 
 // 某個城市的資料抓不到時，仍然回覆其他城市的結果；即時車位抓不到時顯示「無即時資料」
@@ -171,9 +175,9 @@ const tidyName = (name) => {
   return match ? `${match[1]}停車場` : name
 }
 
-const loadTdxPlaces = async (city, location) => {
-  const bounds = cellBounds(location, NEARBY_KM)
-  const key = `${city}:${bounds.key}`
+const loadTdxPlaces = async (city, location, radius) => {
+  const bounds = cellBounds(location, radius)
+  const key = `${city}:${radius}:${bounds.key}`
   const saved = tdxPlacesCache.get(key)
   if (saved) return saved
 
@@ -245,16 +249,16 @@ const addTdxSpaces = async (city, places) => {
   })
 }
 
-const loadTdxCity = async (city, location) => {
+const loadTdxCity = async (city, location, radius) => {
   const { latitude, longitude } = location
-  const nearby = (await loadTdxPlaces(city, location))
+  const nearby = (await loadTdxPlaces(city, location, radius))
     .map((place) => ({
       ...place,
       availableCar: null,
       spacesAt: null,
       distance: distance(place.lat, place.lng, latitude, longitude, 'K'),
     }))
-    .filter((place) => place.distance <= NEARBY_KM)
+    .filter((place) => place.distance <= radius)
     .sort((a, b) => a.distance - b.distance)
     .slice(0, TDX_SPACES_LIMIT)
   // 剩餘車位抓不到時，仍然列出停車場（顯示「無即時資料」）
@@ -282,18 +286,84 @@ const summary = (places) => {
     .join('、')
 }
 
-// location 是 { latitude, longitude, city }；city 是 TDX 縣市代碼，雙北以外才會用到
-export default async (event, location = event.message) => {
+// 排序方式：預設已滿的排最後、其餘照距離；cheap 照每小時價格（抓不到價格的排後面）；available 只留確定有空位的
+const SORT_NOTES = {
+  cheap: '依每小時價格由低到高排列（抓不到價格的排在後面）',
+  available: '只列出目前確定有空位的停車場',
+}
+const pickPlaces = (places, sort) => {
+  if (sort === 'available') {
+    return places
+      .filter((place) => Number(place.availableCar) > 0)
+      .sort((a, b) => a.distance - b.distance)
+  }
+  if (sort === 'cheap') {
+    const price = (place) => hourlyPrice(place.payment) ?? Infinity
+    return places.sort(
+      (a, b) => isFull(a) - isFull(b) || price(a) - price(b) || a.distance - b.distance,
+    )
+  }
+  return places.sort((a, b) => isFull(a) - isFull(b) || a.distance - b.distance)
+}
+
+// 結果下方的快速回覆：切換排序方式、看路邊停車格
+const optionItems = (query) => {
+  const sorts = [
+    [null, '照距離', '依距離查詢附近停車場'],
+    ['cheap', '最便宜', '依價格查詢附近停車場'],
+    ['available', '只看有空位', '只看有空位的停車場'],
+  ]
+  const items = sorts
+    .filter(([sort]) => sort !== (query.sort ?? null))
+    .map(([sort, label, text]) =>
+      quickReplyItem(refreshAction('parking', { ...query, sort }, text, label)),
+    )
+  if (hasStreetData(query.city)) {
+    items.push(
+      quickReplyItem(
+        refreshAction(
+          'street',
+          { ...query, radius: null, sort: null },
+          '查詢附近路邊停車格',
+          '路邊停車格',
+        ),
+      ),
+    )
+  }
+  return items
+}
+
+// 查不到時的回覆；還能擴大範圍時多一個「擴大到 5 公里」按鈕
+const emptyReply = (text, query, radius) => {
+  const items = optionItems(query).filter((item) => item.action.data.includes('sort=') === false)
+  if (radius < EXPAND_KM) {
+    items.unshift(
+      quickReplyItem(
+        refreshAction(
+          'parking',
+          { ...query, radius: EXPAND_KM },
+          `擴大到 ${EXPAND_KM} 公里查詢停車場`,
+          `擴大到 ${EXPAND_KM} 公里`,
+        ),
+      ),
+    )
+  }
+  return items.length > 0 ? { type: 'text', text, quickReply: { items } } : text
+}
+
+// query 是 { latitude, longitude, city, radius, sort }；city 是 TDX 縣市代碼，雙北以外才會用到
+export default async (event, query = event.message) => {
   try {
-    const { latitude, longitude } = location
+    const { latitude, longitude } = query
+    const radius = query.radius ?? NEARBY_KM
     const tdxCity =
-      location.city && !DOUBLE_TAIPEI.includes(location.city) && hasTdxKey() ? location.city : null
+      query.city && !DOUBLE_TAIPEI.includes(query.city) && hasTdxKey() ? query.city : null
 
     // 雙北的資料一律查（在雙北邊界附近也找得到）；雙北以外再加上該縣市的 TDX 資料
     const sources = [
       ...cities.map((city) => ({ name: city.name, load: () => loadCity(city) })),
       ...(tdxCity
-        ? [{ name: cityName(tdxCity), tdx: true, load: () => loadTdxCity(tdxCity, location) }]
+        ? [{ name: cityName(tdxCity), tdx: true, load: () => loadTdxCity(tdxCity, query, radius) }]
         : []),
     ]
     const results = await Promise.allSettled(sources.map((source) => source.load()))
@@ -303,54 +373,64 @@ export default async (event, location = event.message) => {
       }
     })
     const loaded = results.filter((result) => result.status === 'fulfilled')
-    const tdxFailed = sources.some((source, i) => source.tdx && results[i].status === 'rejected')
+    const tdxError = results.find((result, i) => sources[i].tdx && result.status === 'rejected')
 
     if (loaded.length === 0) {
       await event.reply('停車場資料暫時無法取得，請稍後再試')
       return
     }
 
-    const nearest = loaded
+    const candidates = loaded
       .flatMap((result) => result.value)
       .map((place) => ({
         ...place,
         distance: distance(place.lat, place.lng, latitude, longitude, 'K'),
       }))
-      .filter((place) => place.distance <= NEARBY_KM)
-      // 已滿的停車場排到最後，其餘照距離排；附近有空位的停車場夠多時，就不會列出已滿的
-      .sort((a, b) => isFull(a) - isFull(b) || a.distance - b.distance)
-      .slice(0, SHOW_PLACES)
+      .filter((place) => place.distance <= radius)
+    const nearest = pickPlaces(candidates, query.sort).slice(0, SHOW_PLACES)
 
     // 有資料抓不到時，查不到可能只是少了那部分資料，不要說附近沒有停車場
-    if (nearest.length === 0 && tdxFailed) {
-      const reason = results.find((result) => result.reason instanceof TdxUnavailableError)
-        ? '（查詢的人比較多，或本月的免費額度已用完）'
-        : ''
-      await event.reply(`雙北以外的停車場資料暫時查不到${reason}，請稍後再試`)
+    if (nearest.length === 0 && tdxError) {
+      await event.reply(tdxUnavailableText('雙北以外的停車場資料', tdxError.reason))
       return
     }
     if (nearest.length === 0 && loaded.length < sources.length) {
       await event.reply('部分停車場資料暫時無法取得，請稍後再試')
       return
     }
-
-    if (nearest.length === 0) {
+    if (nearest.length === 0 && query.sort === 'available' && candidates.length > 0) {
       await event.reply(
-        hasTdxKey()
-          ? `附近 ${NEARBY_KM} 公里內查無汽車停車場`
-          : `附近 ${NEARBY_KM} 公里內查無汽車停車場（目前只提供臺北市與新北市的停車場資料）`,
+        emptyReply(
+          `附近 ${radius} 公里內沒有確定有空位的停車場（有些停車場沒有提供即時車位）`,
+          query,
+          radius,
+        ),
       )
       return
     }
+    if (nearest.length === 0) {
+      const text = hasTdxKey()
+        ? `附近 ${radius} 公里內查無汽車停車場`
+        : `附近 ${radius} 公里內查無汽車停車場（目前只提供臺北市與新北市的停車場資料）`
+      await event.reply(emptyReply(text, query, radius))
+      return
+    }
 
-    await event.reply({
+    const cards = {
       type: 'flex',
       altText: altText(`附近停車場：${summary(nearest)}`),
       contents: {
         type: 'carousel',
-        contents: nearest.map((place) => templateParking(place, location)),
+        contents: nearest.map((place) => templateParking(place, query)),
       },
-    })
+      quickReply: { items: optionItems(query) },
+    }
+    // 換了排序方式或範圍時，先說明這次是怎麼列的
+    const notes = [
+      radius !== NEARBY_KM ? `查詢範圍：附近 ${radius} 公里內` : '',
+      SORT_NOTES[query.sort] ?? '',
+    ].filter(Boolean)
+    await event.reply(notes.length > 0 ? [notes.join('\n'), cards] : cards)
   } catch (error) {
     console.error(error)
   }

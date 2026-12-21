@@ -52,12 +52,12 @@ const row = (label, text) => {
 }
 
 // 剩餘車位用大字；剩餘比總車位多（資料有誤）時不顯示總車位，避免看起來矛盾
-const spacesBlock = (value, status) => {
+const spacesBlock = (value, status, kind) => {
   if (value.availableCar === null) {
     const total = Number(value.totalCar) > 0 ? `共 ${value.totalCar} 格・` : ''
     return {
       type: 'text',
-      text: `${total}這座停車場沒有提供即時車位`,
+      text: `${total}${KINDS[kind].noSpaces}`,
       size: 'sm',
       color: '#888888',
       wrap: true,
@@ -88,14 +88,30 @@ const spacesBlock = (value, status) => {
   }
 }
 
-// location 是使用者查詢的位置，給「重新整理」重新查詢用
-export default (value, location) => {
+// 汽車停車場與路邊停車格共用這個樣板，只有文字不同
+const KINDS = {
+  parking: {
+    title: '汽車停車場',
+    noSpaces: '這座停車場沒有提供即時車位',
+    addressLabel: '地址',
+    refreshText: '重新整理附近停車場',
+  },
+  street: {
+    title: '路邊停車格',
+    noSpaces: '這段路沒有提供即時車位',
+    addressLabel: '路段',
+    refreshText: '重新整理附近路邊停車格',
+  },
+}
+
+// query 是使用者查詢的位置與條件，給「重新整理」重新查詢用；kind 是 parking 或 street
+export default (value, query, kind = 'parking') => {
   const status = parkingStatus(value.availableCar, value.totalCar)
   const fee = summarizeFee(value.payment)
 
   const body = [
     { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true },
-    { ...spacesBlock(value, status), margin: 'md' },
+    { ...spacesBlock(value, status, kind), margin: 'md' },
     {
       type: 'box',
       layout: 'horizontal',
@@ -107,7 +123,10 @@ export default (value, location) => {
       layout: 'vertical',
       margin: 'lg',
       spacing: 'sm',
-      contents: [row(fee.label, fee.text), row('地址', value.address || '未提供')],
+      contents: [
+        row(fee.label, fee.text),
+        row(KINDS[kind].addressLabel, value.address || '未提供'),
+      ],
     },
   ]
   if (value.availableCar !== null && value.spacesAt) {
@@ -132,7 +151,7 @@ export default (value, location) => {
       contents: [
         {
           type: 'text',
-          text: `汽車停車場・${formatDistance(value.distance)}`,
+          text: `${KINDS[kind].title}・${formatDistance(value.distance)}`,
           color: '#FFFFFF',
           size: 'sm',
           weight: 'bold',
@@ -149,7 +168,7 @@ export default (value, location) => {
           type: 'button',
           style: 'secondary',
           height: 'sm',
-          action: refreshAction('parking', location, '重新整理附近停車場'),
+          action: refreshAction(kind, query, KINDS[kind].refreshText),
         },
         {
           type: 'button',

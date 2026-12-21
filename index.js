@@ -2,6 +2,8 @@ import 'dotenv/config'
 import linebot from 'linebot'
 import commandParking, { prefetchParking } from './commands/parking.js'
 import commandBus, { prefetchBus } from './commands/bus.js'
+import commandStreet from './commands/street.js'
+import commandRoute from './commands/route.js'
 import {
   askLocation,
   askQueryType,
@@ -9,8 +11,8 @@ import {
   rememberLocation,
   takeLocationRequest,
 } from './utils/locationRequest.js'
-import { parseRefresh } from './utils/refresh.js'
-import { detectCity } from './utils/tdx.js'
+import { parseRefresh, parseRoute } from './utils/refresh.js'
+import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
 
@@ -25,7 +27,7 @@ const bot = linebot({
 const verify = bot.verify.bind(bot)
 bot.verify = (rawBody, signature) => typeof signature === 'string' && verify(rawBody, signature)
 
-const commands = { parking: commandParking, bus: commandBus }
+const commands = { parking: commandParking, bus: commandBus, street: commandStreet }
 const prompts = {
   parking: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的汽車停車場',
   bus: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的公車站牌',
@@ -107,12 +109,30 @@ bot.on('message', (event) => {
   }
 })
 
-// 卡片的「重新整理」與「用上次的位置」按鈕：資料裡帶著查詢的位置，不用再傳一次位置
+// 卡片的「重新整理」「用上次的位置」等按鈕：資料裡帶著查詢的位置，不用再傳一次位置
+// 公車卡片上點路線：看路線詳細
 bot.on('postback', (event) => {
   const refresh = parseRefresh(event.postback.data)
-  if (refresh) runQuery(event, refresh.action, refresh.location)
+  if (refresh) {
+    runQuery(event, refresh.action, refresh.location)
+    return
+  }
+  const route = parseRoute(event.postback.data)
+  if (route) {
+    showLoading(event)
+    commandRoute(event, route)
+  }
 })
+
+// 伺服器啟動時（例如 Render 休眠後被喚醒）先抓好即時資料：
+// 使用者按「用上次的位置」「重新整理」這類不用先輸入指令的按鈕時，第一次查詢不用等抓資料
+const warmUp = async () => {
+  const started = Date.now()
+  await Promise.all([prefetchParking(), prefetchBus(), warmUpTdx()])
+  console.log(`即時資料預先載入完成（${((Date.now() - started) / 1000).toFixed(1)} 秒）`)
+}
 
 bot.listen('/', process.env.PORT || 3000, () => {
   console.log('機器人啟動')
+  warmUp()
 })

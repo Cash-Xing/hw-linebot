@@ -18,7 +18,13 @@ export const TDX_ATTRIBUTION = '資料來源：交通部 TDX 平臺'
 export const TDX_LOGO_URL = 'https://tdx.transportdata.tw/images/tdxlogo.png'
 
 // 排隊太久或額度用完時拋出，讓查詢改回覆「暫時查不到」
-export class TdxUnavailableError extends Error {}
+export class TdxUnavailableError extends Error {
+  // reason：busy（排隊太久）、budget（今天的用量已達上限）、quota（本月額度可能用完）、nokey
+  constructor(message, reason) {
+    super(message)
+    this.reason = reason
+  }
+}
 
 export const hasTdxKey = () => Boolean(process.env.TDX_CLIENT_ID && process.env.TDX_CLIENT_SECRET)
 
@@ -89,49 +95,148 @@ const getToken = async () => {
   return token.value
 }
 
+// ---- 每月額度：每天的用量上限 ----
+// 基礎會員每月 3 點：1,500 次呼叫或 150 MB 各算 1 點。這裡把用量換算成「單位」：1 次呼叫算 1，1 MB 算 10
+// 每月抓 4,000 單位（約 2.7 點，留一點緩衝），平均每天 DAILY_UNITS；當天用完就停到隔天，避免月中就把額度用光
+// 用量只記在記憶體，伺服器重新啟動就歸零（Render 免費方案閒置才會休眠，沒人查詢時才會重新啟動）
+const MONTHLY_UNITS = 4000
+export const DAILY_UNITS = Math.floor(MONTHLY_UNITS / 30)
+// 額外的功能（公路客運、路邊停車格、路線詳細）最多用到每天上限的 60%，剩下的留給一般查詢
+const EXTRA_SHARE = 0.6
+// 用到每天上限的 80% 時，在伺服器紀錄提醒一次
+const WARN_SHARE = 0.8
+// 收到 403（可能是當月額度用完）後，暫停呼叫 1 小時，不要一直重試
+const BLOCK_MS = 60 * 60 * 1000
+
+const taipeiDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' })
+const usage = { day: '', calls: 0, units: 0, warned: false, blockedUntil: 0 }
+
+const rollDay = () => {
+  const day = taipeiDay.format(new Date())
+  if (usage.day !== day) Object.assign(usage, { day, calls: 0, units: 0, warned: false })
+}
+
+// 目前的用量，給紀錄與測試用
+export const tdxUsage = () => {
+  rollDay()
+  return { day: usage.day, calls: usage.calls, units: Math.round(usage.units), limit: DAILY_UNITS }
+}
+
+const checkBudget = (priority) => {
+  rollDay()
+  if (Date.now() < usage.blockedUntil) {
+    throw new TdxUnavailableError('TDX 暫停使用中（可能是本月額度已用完）', 'quota')
+  }
+  const limit = DAILY_UNITS * (priority === 'extra' ? EXTRA_SHARE : 1)
+  if (usage.units >= limit) throw new TdxUnavailableError('今天的 TDX 用量已達上限', 'budget')
+}
+
+const recordUsage = (path, bytes) => {
+  rollDay()
+  usage.calls += 1
+  usage.units += 1 + (bytes / 1e6) * 10
+  console.log(
+    `TDX ${path}（${Math.round(bytes / 1000)} KB），今天 ${usage.calls} 次、${Math.round(usage.units)}/${DAILY_UNITS} 單位`,
+  )
+  if (!usage.warned && usage.units >= DAILY_UNITS * WARN_SHARE) {
+    usage.warned = true
+    console.warn(`TDX 今天的用量已達上限的 ${WARN_SHARE * 100}%，用完後雙北以外的查詢會停到明天`)
+  }
+}
+
+// ---- 每分鐘 5 次：排隊 ----
+// 伺服器啟動時先取得權杖，第一次查詢少等一次（取得權杖不算在資料呼叫次數裡）
+export const warmUpTdx = async () => {
+  if (!hasTdxKey()) return
+  await getToken().catch((error) => console.error('TDX 權杖取得失敗', error.message))
+}
+
 // 最近送出的時間；一次只安排一個請求，安排好就換下一個
 const sentAt = []
+// TDX 回應標頭說這一分鐘已經用完時（例如伺服器剛重新啟動，不知道之前用了幾次），等到這個時間
+let coolDownUntil = 0
 let queue = Promise.resolve()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const takeSlot = () => {
+// wait 是 false 時不排隊：沒有空的名額就直接放棄，不拖慢查詢
+const takeSlot = (wait) => {
   const slot = queue.then(async () => {
     const now = Date.now()
     while (sentAt.length > 0 && now - sentAt[0] >= RATE_WINDOW_MS) sentAt.shift()
-    const wait = sentAt.length < RATE_LIMIT ? 0 : sentAt[0] + RATE_WINDOW_MS - now
-    if (wait > MAX_WAIT_MS) throw new TdxUnavailableError('TDX 查詢太多，排隊太久')
-    if (wait > 0) await sleep(wait)
+    const delay = Math.max(
+      sentAt.length < RATE_LIMIT ? 0 : sentAt[0] + RATE_WINDOW_MS - now,
+      coolDownUntil - now,
+    )
+    if (delay > (wait ? MAX_WAIT_MS : 0)) {
+      throw new TdxUnavailableError('TDX 查詢太多，排隊太久', 'busy')
+    }
+    if (delay > 0) await sleep(delay)
     sentAt.push(Date.now())
   })
   queue = slot.catch(() => {})
   return slot
 }
 
+// 依回應標頭校正：這一分鐘剩 0 次時，等到重新計算
+const syncRateLimit = (headers = {}) => {
+  if (headers['ratelimit-remaining'] === '0') {
+    const reset = Number(headers['ratelimit-reset'])
+    if (reset > 0) coolDownUntil = Date.now() + reset * 1000
+  }
+}
+
 // 呼叫 TDX API；params 是 OData 參數（例如 $filter、$select）
-export const tdxGet = async (path, params = {}) => {
-  if (!hasTdxKey()) throw new TdxUnavailableError('沒有設定 TDX 金鑰')
-  await takeSlot()
-  const request = async () =>
-    axios.get(API_URL + path, {
+// priority：'core' 是一般查詢；'extra' 是額外的功能，只能用到每天上限的一部分
+// wait：名額用完時要不要排隊；順便抓的資料（例如公路客運）不排隊，直接略過
+export const tdxGet = async (path, params = {}, { priority = 'core', wait = true } = {}) => {
+  if (!hasTdxKey()) throw new TdxUnavailableError('沒有設定 TDX 金鑰', 'nokey')
+  checkBudget(priority)
+  await takeSlot(wait)
+  const request = async () => {
+    const response = await axios.get(API_URL + path, {
       params: { ...params, $format: 'JSON' },
       headers: { Authorization: `Bearer ${await getToken()}`, 'Accept-Encoding': 'gzip' },
       timeout: TIMEOUT_MS,
     })
+    syncRateLimit(response.headers)
+    recordUsage(path, JSON.stringify(response.data).length)
+    return response.data
+  }
   try {
-    return (await request()).data
+    return await request()
   } catch (error) {
     const status = error.response?.status
+    syncRateLimit(error.response?.headers)
     // 權杖失效：換新的再試一次（同一個名額）
     if (status === 401 && token) {
       token = null
-      return (await request()).data
+      return await request()
     }
-    // 429 是超過頻率限制；403 可能是當月額度用完
-    if (status === 429 || status === 403) {
-      throw new TdxUnavailableError(`TDX 暫時無法使用（${status}）`)
+    if (status === 429) throw new TdxUnavailableError('TDX 查詢太多（429）', 'busy')
+    // 403 可能是當月額度用完
+    if (status === 403) {
+      usage.blockedUntil = Date.now() + BLOCK_MS
+      console.warn('TDX 回應 403，可能是本月額度已用完，暫停呼叫 1 小時')
+      throw new TdxUnavailableError('TDX 暫時無法使用（403）', 'quota')
     }
     throw error
   }
+}
+
+// 查不到 TDX 資料時回覆的原因
+const REASONS = {
+  busy: '（查詢的人比較多）',
+  budget: '（今天的免費查詢次數已用完，明天會恢復）',
+  quota: '（本月的免費額度可能已用完）',
+}
+export const tdxUnavailableText = (what, error) => {
+  const reason = error instanceof TdxUnavailableError ? (REASONS[error.reason] ?? '') : ''
+  return `${what}暫時查不到${reason}，請稍後再試`
+}
+
+// 公車資料的路徑：市區公車在各縣市底下，公路客運是 InterCity
+export const busPath = (kind, area) => {
+  return area === 'InterCity' ? `/v2/Bus/${kind}/InterCity` : `/v2/Bus/${kind}/City/${area}`
 }
 
 // OData 的經緯度範圍條件，例如 StopPosition/PositionLat ge 24.1 and …

@@ -45,19 +45,30 @@ const hourlyPrices = (text) => {
   return [...prices].filter((price) => price > 0).sort((a, b) => a - b)
 }
 
+// 統一全形分號，並拿掉括號裡的補充說明（例如「（含大型重型機車）」會干擾車種判斷）
+const cleanFee = (payment) => {
+  return (
+    payment
+      .replace(/；/g, ';')
+      // 「大型重型機車」可以停汽車位，不要被當成機車
+      .replace(/大型重型機車|重型機車/g, '重機')
+      .replace(/[（(][^（）()]*[）)]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
+}
+
+// 汽車每小時最低的價格，給「最便宜」排序用；抓不到時回傳 null
+export const hourlyPrice = (payment) => {
+  if (!payment) return null
+  return hourlyPrices(cleanFee(payment))[0] ?? null
+}
+
 // 回傳 { label, text }：抓得到每小時價格時是「計時 30 元/時」，否則是縮短的收費說明
 export const summarizeFee = (payment) => {
   if (!payment) return { label: '收費', text: '未提供' }
 
-  // 統一全形分號，並拿掉括號裡的補充說明（例如「（含大型重型機車）」會干擾車種判斷）
-  const text = payment
-    .replace(/；/g, ';')
-    // 「大型重型機車」可以停汽車位，不要被當成機車
-    .replace(/大型重型機車|重型機車/g, '重機')
-    .replace(/[（(][^（）()]*[）)]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-
+  const text = cleanFee(payment)
   const prices = hourlyPrices(text)
   if (prices.length === 1) return { label: '計時', text: `${prices[0]} 元/時` }
   if (prices.length > 1) {
