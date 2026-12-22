@@ -1,3 +1,5 @@
+import { recordFailure, recordSuccess, registerSource } from './sourceStatus.js'
+
 // 兩種快取：cached 快取「一份資料的抓取結果」（例如整個城市的停車場）；
 // createCache 是依 key 存很多份的快取（例如 TDX 每個格子的站牌、每個站位的到站時間）
 
@@ -8,12 +10,15 @@
 // - staleMs：重新抓取失敗時，沿用抓到後這麼久以內的舊資料（即時資料用，卡片上會顯示資料時間）
 // - retryMs：抓取失敗後，這段時間內不再重抓：有舊資料就用舊資料，沒有就直接回報同樣的錯誤
 //   （資料來源連不上時，查詢不用每次都等到逾時）
-// - label：記錄改用舊資料時，說明是哪一份資料
+// - label：這份資料的名稱，例如「臺北市剩餘車位」；有 label 的就是一個資料來源，
+//   抓取成功或失敗都會記下來，顯示在 GET /health（utils/sourceStatus.js），改用舊資料時的紀錄也會用到
 // 背景更新一次只做一份：更新時新舊資料會同時在記憶體裡，好幾份同時更新會讓記憶體用量暴增
 let backgroundQueue = Promise.resolve()
 
 export const cached = (load, ttl, options = {}) => {
   const { background = false, staleMs = 0, retryMs = 0, label = '資料' } = options
+  const isSource = options.label !== undefined
+  if (isSource) registerSource(label)
   // 最近一次成功的結果 { at, value }、進行中的抓取、最近一次失敗 { at, error }
   let saved = null
   let pending = null
@@ -32,10 +37,12 @@ export const cached = (load, ttl, options = {}) => {
       .then((value) => {
         saved = { at: Date.now(), value }
         failure = null
+        if (isSource) recordSuccess(label, saved.at)
         return value
       })
       .catch((error) => {
         failure = { at: Date.now(), error }
+        if (isSource) recordFailure(label, error, failure.at)
         if (fallback()) console.error(`${label}抓取失敗，暫時沿用舊資料`, error.message)
         throw error
       })

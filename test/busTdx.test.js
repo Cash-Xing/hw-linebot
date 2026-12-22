@@ -188,6 +188,8 @@ const requests = fakeApis({
 for (const method of ['log', 'warn', 'error']) mock.method(console, method, () => {})
 const { default: commandBus } = await import('../commands/bus.js')
 const { commandLine } = await import('../commands/route.js')
+const { sourceStatus } = await import('../utils/sourceStatus.js')
+const { tdxStatus } = await import('../utils/tdx.js')
 
 // TDX 每分鐘只能呼叫 5 次：每個測試都從新的一分鐘開始
 beforeEach(skipMinute)
@@ -293,4 +295,12 @@ test('雙北的開放資料抓不到：站牌與到站時間改查 TDX，同一�
 test('TDX 回應 403：說明本月額度可能用完', async () => {
   const reply = await run(commandBus, KAOHSIUNG)
   assert.equal(reply, '高雄市的公車資料暫時查不到（本月的免費額度可能已用完），請稍後再試')
+  // GET /health：記下 403 的原因，暫停呼叫 1 小時
+  // （同時查的公路客運成功了，所以最近一次的狀態可能是正常；暫停的時間看 pausedUntil）
+  const status = sourceStatus()['交通部 TDX']
+  assert.ok(status.lastSuccess)
+  assert.equal(status.lastError.message, 'TDX 暫時無法使用（403）')
+  assert.equal(tdxStatus().configured, true)
+  assert.match(tdxStatus().pausedUntil, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  assert.ok(tdxStatus().calls > 0)
 })

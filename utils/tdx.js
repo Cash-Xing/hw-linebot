@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { recordFailure, recordSuccess, registerSource, taipeiTime } from './sourceStatus.js'
 
 // 交通部 TDX 運輸資料流通服務：用來查詢雙北以外的停車場與公車
 // 使用免費的基礎會員：每個金鑰每分鐘最多 5 次、每月 3 點（一般資料約 4,500 次），用完就停到下個月
@@ -122,6 +123,13 @@ export const tdxUsage = () => {
   return { day: usage.day, calls: usage.calls, units: Math.round(usage.units), limit: DAILY_UNITS }
 }
 
+// GET /health 顯示的 TDX 狀態：有沒有設定金鑰、今天的用量；收到 403 暫停呼叫時，pausedUntil 是暫停到幾點
+export const tdxStatus = () => ({
+  configured: hasTdxKey(),
+  ...tdxUsage(),
+  pausedUntil: Date.now() < usage.blockedUntil ? taipeiTime(usage.blockedUntil) : null,
+})
+
 const checkBudget = (priority) => {
   rollDay()
   if (Date.now() < usage.blockedUntil) {
@@ -188,10 +196,25 @@ const syncRateLimit = (headers = {}) => {
 // 呼叫 TDX API；params 是 OData 參數（例如 $filter、$select）
 // priority：'core' 是一般查詢；'extra' 是額外的功能，只能用到每天上限的一部分
 // wait：名額用完時要不要排隊；順便抓的資料（例如公路客運）不排隊，直接略過
+// 抓取成功或失敗都記下來，顯示在 GET /health；沒有金鑰、用量已達上限這類沒有真的呼叫的情況不算
+export const TDX_SOURCE = '交通部 TDX'
+if (hasTdxKey()) registerSource(TDX_SOURCE)
 export const tdxGet = async (path, params = {}, { priority = 'core', wait = true } = {}) => {
   if (!hasTdxKey()) throw new TdxUnavailableError('沒有設定 TDX 金鑰', 'nokey')
   checkBudget(priority)
   await takeSlot(wait)
+  try {
+    const data = await send(path, params)
+    recordSuccess(TDX_SOURCE)
+    return data
+  } catch (error) {
+    recordFailure(TDX_SOURCE, error)
+    throw error
+  }
+}
+
+// 送出請求；權杖失效時換新的再試一次，429、403 改成看得懂原因的錯誤
+const send = async (path, params) => {
   const request = async () => {
     const response = await axios.get(API_URL + path, {
       params: { ...params, $format: 'JSON' },

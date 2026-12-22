@@ -17,6 +17,7 @@ const PLACES = {
   台北101: [osmPlace('台北101', 25.0339, 121.5645, '信義區')],
   台北車站: [osmPlace('台北車站', 25.0478, 121.517, '中正區')],
   西門町: [osmPlace('西門町', 25.0422, 121.5079, '萬華區')],
+  板橋車站: [osmPlace('板橋車站', 25.0136, 121.4625, '板橋區')],
   // 好幾家分店：列出來讓使用者選
   新光三越: [
     osmPlace('新光三越', 25.0365, 121.5665, '信義區'),
@@ -34,6 +35,7 @@ for (const method of ['log', 'warn', 'error']) mock.method(console, method, () =
 const { handleEvent, prompts } = await import('../router.js')
 const { lastLocation } = await import('../utils/locationRequest.js')
 const { refreshAction, routeAction } = await import('../utils/refresh.js')
+const { sourceStatus } = await import('../utils/sourceStatus.js')
 
 // 每個測試用不同的使用者，等待傳位置、上次的位置這些狀態才不會互相影響
 let users = 0
@@ -162,6 +164,17 @@ test('地名查不到、太長、查詢服務出錯：請使用者換個說法�
   assert.equal(only(await sendText(user, '壞掉')).text, '地名查詢暫時無法使用，請傳送你的位置')
   // 仍然在等傳位置：傳來位置就查停車場
   assert.match(allText(only(await sendLocation(user, 25.0478, 121.517))), /停車場/)
+})
+
+test('地名查詢服務的狀態記在 /health：出錯時是抓不到，之後查到就恢復正常', async () => {
+  const user = newUser()
+  await sendText(user, '查詢附近汽車停車場')
+  await sendText(user, '壞掉')
+  const broken = sourceStatus()['OpenStreetMap 地名查詢']
+  assert.equal(broken.state, '抓不到')
+  assert.equal(broken.lastError.message, '連線逾時（測試）')
+  await sendText(user, '板橋車站')
+  assert.equal(sourceStatus()['OpenStreetMap 地名查詢'].state, '正常')
 })
 
 test('只輸入路線「307」：沒有上次的位置時請使用者傳位置，有的話直接查', async () => {

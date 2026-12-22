@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { recordFailure, recordSuccess, registerSource } from './sourceStatus.js'
 import { distance } from './distance.js'
 import { detectCity } from './tdx.js'
 
@@ -76,23 +77,38 @@ export const districtOf = (address = {}) => {
   return names.find((name) => /[區鄉鎮市]$/.test(name ?? '') && name !== address.city) ?? ''
 }
 
+// 抓取成功或失敗都記下來，顯示在 GET /health
+export const GEOCODE_SOURCE = 'OpenStreetMap 地名查詢'
+registerSource(GEOCODE_SOURCE)
+
+const request = async (query) => {
+  try {
+    const { data } = await throttled(() =>
+      axios.get(NOMINATIM_URL, {
+        params: {
+          q: query,
+          format: 'jsonv2',
+          countrycodes: 'tw',
+          limit: SEARCH_LIMIT,
+          addressdetails: 1,
+          'accept-language': 'zh-TW',
+          viewbox: VIEWBOX,
+        },
+        headers: { 'User-Agent': USER_AGENT },
+        timeout: TIMEOUT_MS,
+      }),
+    )
+    recordSuccess(GEOCODE_SOURCE)
+    return data
+  } catch (error) {
+    recordFailure(GEOCODE_SOURCE, error)
+    throw error
+  }
+}
+
 // 回傳找到的地點 [{ latitude, longitude, name, district, label, kind, city, importance, station }]
 const search = async (query) => {
-  const { data } = await throttled(() =>
-    axios.get(NOMINATIM_URL, {
-      params: {
-        q: query,
-        format: 'jsonv2',
-        countrycodes: 'tw',
-        limit: SEARCH_LIMIT,
-        addressdetails: 1,
-        'accept-language': 'zh-TW',
-        viewbox: VIEWBOX,
-      },
-      headers: { 'User-Agent': USER_AGENT },
-      timeout: TIMEOUT_MS,
-    }),
-  )
+  const data = await request(query)
   return data.map((place) => {
     // 顯示給使用者確認的名稱，例如「板橋車站（新北市板橋區）」
     const { address = {} } = place

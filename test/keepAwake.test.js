@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { addHealthCheck, healthStatus, keepAwake, keepAwakeUrl } from '../utils/keepAwake.js'
+import { recordFailure, recordSuccess } from '../utils/sourceStatus.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // 等到條件成立（最多等 timeoutMs）；不用固定的等待時間，電腦忙的時候測試才不會偶爾失敗
@@ -32,6 +33,18 @@ test('健康檢查回傳部署的版本', () => {
   assert.equal(healthStatus({}).commit, null)
 })
 
+test('健康檢查列出各資料來源最近抓不抓得到', () => {
+  // 2026-12-22 14:30:00（臺灣時間）
+  const at = Date.UTC(2026, 11, 22, 6, 30, 0)
+  recordSuccess('測試用的資料', at)
+  recordFailure('測試用的資料', new Error('連線逾時'), at + 60 * 1000)
+  assert.deepEqual(healthStatus({}).sources['測試用的資料'], {
+    state: '抓不到',
+    lastSuccess: '2026-12-22 14:30:00',
+    lastError: { at: '2026-12-22 14:31:00', message: '連線逾時' },
+  })
+})
+
 test('GET /health 回應 200，其他請求照樣交給原本的處理（LINE 的 webhook）', async () => {
   // 和 webhook 的伺服器（utils/webhook.js）一樣：只處理 POST /，其他回 404
   const webhook = []
@@ -50,14 +63,19 @@ test('GET /health 回應 200，其他請求照樣交給原本的處理（LINE �
   try {
     const health = await fetch(`${base}/health`)
     assert.equal(health.status, 200)
-    assert.deepEqual(
-      { ...(await health.json()), uptime: 0 },
-      {
-        ok: true,
-        commit: 'abcdef1',
-        uptime: 0,
-      },
-    )
+    const body = await health.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.commit, 'abcdef1')
+    assert.ok(Number.isInteger(body.uptime))
+    assert.equal(typeof body.sources, 'object')
+    assert.deepEqual(Object.keys(body.tdx).sort(), [
+      'calls',
+      'configured',
+      'day',
+      'limit',
+      'pausedUntil',
+      'units',
+    ])
     assert.equal((await fetch(`${base}/health?from=monitor`)).status, 200)
     assert.equal((await fetch(`${base}/health`, { method: 'HEAD' })).status, 200)
 

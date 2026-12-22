@@ -254,7 +254,7 @@ for (const city of cities) {
       }
     },
     ETA_CACHE_MS,
-    { retryMs: ETA_RETRY_MS_AFTER_FAIL },
+    { retryMs: ETA_RETRY_MS_AFTER_FAIL, label: `${city.name}公車到站資料` },
   )
 
   // 先載入站牌資料，讓第一次查詢不用等太久

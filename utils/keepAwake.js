@@ -4,6 +4,9 @@
 // 注意：Render 每個帳號每月有 750 小時的免費時數，這個服務整個月不休眠約用 744 小時；
 // 帳號裡還有其他免費服務時可能不夠，時數用完所有免費服務都會被暫停到下個月。不需要時設定 KEEP_AWAKE=false 關閉
 
+import { sourceStatus } from './sourceStatus.js'
+import { tdxStatus } from './tdx.js'
+
 export const HEALTH_PATH = '/health'
 export const KEEP_AWAKE_MS = 10 * 60 * 1000
 const PING_TIMEOUT_MS = 30 * 1000
@@ -18,10 +21,14 @@ export const keepAwakeUrl = (env = process.env) => {
 
 // GET /health 的回應：commit 是 Render 部署的版本（RENDER_GIT_COMMIT），uptime 是這次啟動後過了幾秒
 // 用瀏覽器打開就能確認部署的是哪個版本、伺服器有沒有中途休眠重啟（uptime 會歸零）
+// sources 是各資料來源最近抓不抓得到（utils/sourceStatus.js）；tdx 是 TDX 今天的用量
+// 只顯示記憶體裡已經有的紀錄，不會為了這個網頁去抓資料
 export const healthStatus = (env = process.env) => ({
   ok: true,
   commit: env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null,
   uptime: Math.round(process.uptime()),
+  sources: sourceStatus(),
+  tdx: tdxStatus(),
 })
 
 // webhook 的伺服器（utils/webhook.js）只處理 POST /（LINE 的 webhook），其他網址都回 404
