@@ -1,6 +1,6 @@
-// 公車查詢的完整流程：附近站牌、指定路線、看全部路線、直接查路線、路線詳細
+// 公車查詢的完整流程：附近站牌、指定路線、擴大範圍、看全部路線、直接查路線、路線詳細
 // 資料是假的雙北開放資料（臺北市 gzip JSON、新北市分頁 JSON）
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   allText,
@@ -15,12 +15,23 @@ import {
   taipeiGzip,
 } from './helpers/fakeApis.js'
 
-// 臺北市：307（板橋 ⇄ 撫遠街）、299、紅25
+// 臺北市：307（板橋 ⇄ 撫遠街）、299、紅25，以及停市政府（2 公里外）的 601～607
+// 市政府有 7 條路線：卡片只列 5 筆，「看全部路線」全部列出
+const CITY_HALL = [1, 2, 3, 4, 5, 6, 7]
 const times = { goFirstBusTime: '0500', goLastBusTime: '2300' }
 const TAIPEI_ROUTES = [
   { Id: '10001', nameZh: '307', departureZh: '板橋', destinationZh: '撫遠街', ...times },
   { Id: '10002', nameZh: '299', departureZh: '輔大', destinationZh: '永春高中', ...times },
   { Id: '10003', nameZh: '紅25', departureZh: '捷運劍潭站', destinationZh: '捷運劍潭站', ...times },
+  ...CITY_HALL.map((n) => {
+    return {
+      Id: `1010${n}`,
+      nameZh: `60${n}`,
+      departureZh: '起站',
+      destinationZh: '市政府',
+      ...times,
+    }
+  }),
 ]
 // 站位：同一個實體站牌（stopLocationId）的各條路線會合併成一張卡片
 const stop = (id, name, position, locationId, routeId, goBack, seqNo) => ({
@@ -47,6 +58,7 @@ const TAIPEI_STOPS = [
   // 299 也停台北車站(忠孝)（和 307 去程同一個站牌）；紅25 停中山堂（500 公尺）
   stop('2991', '台北車站(忠孝)', offset(100), 'L1', '10002', '0', 5),
   stop('2501', '中山堂', offset(500), 'L3', '10003', '0', 1),
+  ...CITY_HALL.map((n) => stop(`60${n}1`, '市政府', offset(0, 2000), 'L7', `1010${n}`, '0', 1)),
 ]
 // 到站時間（秒）；-1 尚未發車、-3 末班已過。每個站位都有一筆，資料才算完整
 const eta = (StopID, RouteID, GoBack, EstimateTime) => ({ StopID, RouteID, GoBack, EstimateTime })
@@ -60,6 +72,8 @@ const TAIPEI_ETA = [
   eta('3077', '10001', '1', '1200'),
   eta('2991', '10002', '0', '-1'),
   eta('2501', '10003', '0', '-3'),
+  // 市政府：601 再 90 秒（2 分）、602 再 150 秒，依此類推
+  ...CITY_HALL.map((n) => eta(`60${n}1`, `1010${n}`, '0', String(60 * n + 30))),
 ]
 // 新北市：藍1 停北門（約 420 公尺）
 const NTPC_ROUTES = [{ id: '20001', namezh: '藍1', departurezh: '板橋', destinationzh: '北門' }]
@@ -138,6 +152,23 @@ test('看全部路線：只列出那一個站牌', async () => {
   assert.equal(cardsOf(cards).length, 1)
 })
 
+test('擴大範圍：說明查詢範圍；路線多的站牌只列 5 筆，附上「看全部路線」', async () => {
+  const reply = await run(commandBus, { ...CENTER, city: 'Taipei', radius: 3 })
+  const [note, cards] = reply
+  assert.equal(note, '查詢範圍：附近 3 公里內')
+  const hall = cardsOf(cards).find((card) => allText(card).includes('市政府'))
+  assert.match(allText(hall), /601[\s\S]*605/)
+  assert.doesNotMatch(allText(hall), /606/)
+  assert.ok(allText(hall).includes('看全部 7 條路線'))
+})
+
+test('看全部路線：路線多時全部列出，不只 5 筆', async () => {
+  const reply = await run(commandBus, { ...CENTER, city: 'Taipei', radius: 3, stop: 'L7' })
+  const [note, cards] = reply
+  assert.equal(note, '「市政府」的全部路線（共 7 條）')
+  assert.match(allText(cardsOf(cards)[0]), /601[\s\S]*607/)
+})
+
 test('雙北以外、沒有 TDX 時：說明只有雙北的資料，可以擴大範圍', async () => {
   const reply = await run(commandBus, { latitude: 24.137, longitude: 120.6869, city: 'Taichung' })
   assert.equal(reply.text, '附近 1 公里內查無公車站牌（目前只提供臺北市與新北市的公車資料）')
@@ -170,4 +201,25 @@ test('公車卡片上點路線：看這條路線的公車在哪', async () => {
   // 站位資料更新後代號變了：請使用者重新查詢
   const gone = await run(commandRoute, { ...params, stop: '9999' })
   assert.equal(gone, '查不到這條路線的資料，請重新查詢附近公車')
+})
+
+// 放在最後：改了現在時間
+test('到站時間扣掉抓取後經過的時間', async () => {
+  // 先跳到 10 分鐘後，快取都過期，到站時間重新抓
+  const start = Date.now() + 10 * 60 * 1000
+  const now = mock.method(Date, 'now', () => start)
+  try {
+    const query = { ...CENTER, city: 'Taipei', radius: 3, stop: 'L7' }
+    // 601 之後的第一個「N 分」
+    const minutes = async () => {
+      const [, cards] = await run(commandBus, query)
+      return /601[^分]*?(\d+) 分/.exec(allText(cardsOf(cards)[0]))?.[1]
+    }
+    assert.equal(await minutes(), '2')
+    // 25 秒後（到站時間還在快取裡）：601 還要 65 秒
+    now.mock.mockImplementation(() => start + 25 * 1000)
+    assert.equal(await minutes(), '1')
+  } finally {
+    now.mock.restore()
+  }
 })

@@ -105,6 +105,7 @@ const INTERCITY_ETA = [arrival(intercityStop, 'THB1619', '1619', 0, 600)]
 // 新北市的北門站牌（實體站牌 L5）抓得到，臺北市 TDX 的北門站位也是 L5，要併成同一張卡片
 const NTPC_ROUTES = [{ id: '20001', namezh: '藍1', departurezh: '板橋', destinationzh: '北門' }]
 const north = offset(300, 300)
+const west = offset(0, -500)
 const NTPC_STOPS = [
   {
     id: '20011',
@@ -117,6 +118,18 @@ const NTPC_STOPS = [
     goback: '0',
     seqno: '1',
   },
+  // 新埔：只有新北市的站牌（沒有臺北市 TDX 的站位併進來），到站時間改查 TDX 時，卡片也要標示資料來源
+  {
+    id: '20012',
+    stoplocationid: 'L6',
+    namezh: '新埔',
+    address: '新北市新埔旁',
+    latitude: west.lat,
+    longitude: west.lng,
+    routeid: '20001',
+    goback: '0',
+    seqno: '2',
+  },
 ]
 const taipeiStation = tdxStop('TPE3072', '台北車站(忠孝)', offset(100), 'L1')
 const taipeiNorth = tdxStop('TPE30011', '北門', offset(305, 300), 'L5')
@@ -126,7 +139,10 @@ const TAIPEI_TDX_ETA = [
   arrival(taipeiNorth, 'TPE10001', '307', 0, 240),
 ]
 // 新北市的到站時間抓不到時，改查 TDX 的新北市資料（站位、路線編號前面多了 NWT）
-const NTPC_TDX_ETA = [arrival(tdxStop('NWT20011', '北門', north), 'NWT20001', '藍1', 0, 360)]
+const NTPC_TDX_ETA = [
+  arrival(tdxStop('NWT20011', '北門', north), 'NWT20001', '藍1', 0, 360),
+  arrival(tdxStop('NWT20012', '新埔', west), 'NWT20001', '藍1', 0, 480),
+]
 
 // 到站時間：依查詢條件回傳（站位、路線名稱，或路線編號與方向），和 TDX 一樣
 const etaOf = (records) => (options) => {
@@ -260,12 +276,17 @@ test('雙北的開放資料抓不到：站牌與到站時間改查 TDX，同一�
   const reply = await run(commandBus, { ...CENTER, city: 'Taipei' })
   // 沒有說「部分公車資料暫時無法取得」，直接回覆卡片
   assert.equal(reply.type, 'flex')
-  assert.deepEqual(cardNames(reply, ['台北車站(忠孝)', '北門']), ['台北車站(忠孝)', '北門'])
-  const [station, gate] = cardsOf(reply)
+  // 新埔的卡片上有「往 北門」，先比對新埔
+  const names = ['台北車站(忠孝)', '新埔', '北門']
+  assert.deepEqual(cardNames(reply, names), ['台北車站(忠孝)', '北門', '新埔'])
+  const [station, gate, west] = cardsOf(reply)
   assert.match(allText(station), /307[\s\S]*往 撫遠街[\s\S]*3 分/)
   // 北門：臺北市（TDX）的 307 和新北市的藍1（到站時間也改查 TDX）在同一張卡片
   assert.match(allText(gate), /307[\s\S]*4 分[\s\S]*藍1[\s\S]*往 北門[\s\S]*6 分/)
   assert.ok(allText(gate).includes(TDX_CREDIT))
+  // 新埔：新北市的站牌，到站時間改查 TDX
+  assert.match(allText(west), /藍1[\s\S]*往 北門[\s\S]*8 分/)
+  assert.ok(allText(west).includes(TDX_CREDIT))
 })
 
 // 放在最後：收到 403 後 1 小時內都不再呼叫 TDX
