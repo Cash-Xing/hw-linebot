@@ -13,7 +13,15 @@ import {
   rememberLocation,
   takeLocationRequest,
 } from './utils/locationRequest.js'
-import { parseRefresh, parseRoute, quickReplyItem, refreshAction } from './utils/refresh.js'
+import {
+  parseRefresh,
+  parseRoute,
+  quickReplyItem,
+  refreshAction,
+  retryReply,
+  routeAction,
+} from './utils/refresh.js'
+import { prepareEvent, withDeadline } from './utils/reply.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
@@ -32,19 +40,34 @@ const bot = linebot({
 const verify = bot.verify.bind(bot)
 bot.verify = (rawBody, signature) => typeof signature === 'string' && verify(rawBody, signature)
 
-// line 是直接查某條公車路線（例如輸入「307」）
+// 漏掉處理的錯誤只記錄下來，不讓整個機器人停止（重新啟動會清掉記憶體裡的資料）
+process.on('unhandledRejection', (error) => console.error('沒有處理到的錯誤', error))
+
+// line 是直接查某條公車路線（例如輸入「307」）；motor 是機車停車場（和汽車停車場共用查詢）
 const commands = {
   parking: commandParking,
+  motor: (event, location) => commandParking(event, { ...location, vehicle: 'motor' }),
   bus: commandBus,
   street: commandStreet,
   line: commandLine,
 }
 const prompts = {
   parking: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的汽車停車場',
+  motor:
+    '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的機車停車場（目前只有臺北市、新北市）',
   bus: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的公車站牌',
   street: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的路邊停車格',
 }
-const prefetch = { parking: prefetchParking, bus: prefetchBus, street: () => {}, line: prefetchBus }
+const prefetch = {
+  parking: prefetchParking,
+  motor: prefetchParking,
+  bus: prefetchBus,
+  street: () => {},
+  line: prefetchBus,
+}
+
+// 查詢太久（例如資料來源更新中、查詢的人比較多）時，先回覆這段話，避免超過 LINE 的回覆期限
+const SLOW_TEXT = '這次查詢比較久（資料來源可能正在更新），請稍後按「再查一次」'
 
 // 先顯示載入中動畫、記住這次的位置，再查詢
 // note 是要放在查詢結果前面的說明文字（用地名查詢時，說明找到的是哪個地點）
@@ -54,12 +77,21 @@ const runQuery = (event, kind, location, note) => {
   const target = note
     ? { ...event, reply: (message) => event.reply([note, ...[].concat(message)]) }
     : event
-  commands[kind](target, location)
+  const guarded = withDeadline(target, retryReply(SLOW_TEXT, kind, location))
+  Promise.resolve(commands[kind](guarded, location))
+    .catch((error) => console.error(error))
+    .finally(guarded.finish)
 }
 
 // 地名有好幾個地點時（例如「新光三越」有好幾家分店），列出來請使用者選，點了直接查詢
 // 仍然在等使用者傳位置：也可以改傳位置，或換個地名
-const PLACE_KINDS = { parking: '停車場', bus: '公車站牌', street: '路邊停車格', line: '公車站牌' }
+const PLACE_KINDS = {
+  parking: '停車場',
+  motor: '機車停車場',
+  bus: '公車站牌',
+  street: '路邊停車格',
+  line: '公車站牌',
+}
 const MAX_LABEL = 20
 const askPlace = async (event, kind, text, places, extra) => {
   expectLocation(event.source.userId, kind, extra)
@@ -161,12 +193,16 @@ const searchRoute = (event, { route, place }) => {
 }
 
 bot.on('message', (event) => {
+  prepareEvent(event)
   if (event.message.type === 'text') {
     // 舊名稱「附近停車場」「附近公車」也接受，聊天紀錄裡舊的按鈕仍然可以用
     const text = event.message.text.trim()
     if (text === '查詢附近汽車停車場' || text === '附近停車場') {
       askLocation(event, 'parking', prompts.parking)
       // 使用者在地圖上選位置的這段時間，先在背景抓即時資料，回覆會比較快
+      prefetchParking()
+    } else if (text === '查詢附近機車停車場' || text === '附近機車停車場') {
+      askLocation(event, 'motor', prompts.motor)
       prefetchParking()
     } else if (text === '查詢附近公車' || text === '附近公車') {
       askLocation(event, 'bus', prompts.bus)
@@ -216,12 +252,14 @@ bot.on('message', (event) => {
 
 // 加入好友（或解除封鎖）時，先介紹怎麼用
 bot.on('follow', (event) => {
+  prepareEvent(event)
   event.reply(templateHelp()).catch((error) => console.error(error))
 })
 
 // 卡片的「重新整理」「用上次的位置」等按鈕：資料裡帶著查詢的位置，不用再傳一次位置
 // 公車卡片上點路線：看路線詳細
 bot.on('postback', (event) => {
+  prepareEvent(event)
   const refresh = parseRefresh(event.postback.data)
   if (refresh) {
     // 已經查詢了（例如從好幾個地點裡選了一個），不再把接下來打的字當成地名
@@ -232,7 +270,15 @@ bot.on('postback', (event) => {
   const route = parseRoute(event.postback.data)
   if (route) {
     showLoading(event)
-    commandRoute(event, route)
+    const retry = {
+      type: 'text',
+      text: SLOW_TEXT,
+      quickReply: { items: [quickReplyItem(routeAction(route, '再查一次', '再查一次'))] },
+    }
+    const guarded = withDeadline(event, retry)
+    commandRoute(guarded, route)
+      .catch((error) => console.error(error))
+      .finally(guarded.finish)
   }
 })
 

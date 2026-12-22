@@ -60,3 +60,11 @@ test('使用說明的觸發文字', () => {
     assert.equal(isHelpRequest(text), false, text)
   }
 })
+
+test('機車停車場不會被當成汽車停車場', () => {
+  assert.deepEqual(parseQuickQuery('西門町 機車停車場'), { kind: 'motor', place: '西門町' })
+  assert.deepEqual(parseQuickQuery('台北101附近的機車停車位'), { kind: 'motor', place: '台北101' })
+  assert.deepEqual(parseQuickQuery('板橋車站 機車位'), { kind: 'motor', place: '板橋車站' })
+  assert.deepEqual(parseQuickQuery('我要停機車'), { kind: 'motor', place: '' })
+  assert.deepEqual(parseQuickQuery('台北101 汽車停車場'), { kind: 'parking', place: '台北101' })
+})

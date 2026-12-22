@@ -79,6 +79,27 @@ const shareText = (value) => {
   ])
 }
 
+// 卡片只列出前幾筆時，下面多一個「看全部 N 條路線」按鈕，只看這個站牌的全部路線
+// 已經在看全部路線、或指定了路線（只列出那條路線）時不顯示
+const allRoutesButton = (value, location) => {
+  if (!value.hidden || !value.key || location.stop || location.route) return []
+  return [
+    {
+      type: 'button',
+      style: 'link',
+      height: 'sm',
+      margin: 'sm',
+      color: THEME.main,
+      action: refreshAction(
+        'bus',
+        { ...location, stop: value.key },
+        `看「${value.name}」的全部路線`,
+        `看全部 ${value.routeCount} 條路線`,
+      ),
+    },
+  ]
+}
+
 // location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的抓取時間
 export default (value, { location, etaAt }) => {
   const subtitle = [value.address, value.count > 0 ? `共 ${value.count} 班車在路上` : '']
@@ -126,6 +147,7 @@ export default (value, { location, etaAt }) => {
             ]
           : []),
         panel(THEME, buses, { margin: 'md', spacing: 'md' }),
+        ...allRoutesButton(value, location),
         {
           type: 'text',
           // 提示可以點路線
@@ -157,7 +179,11 @@ export default (value, { location, etaAt }) => {
           style: 'primary',
           color: THEME.main,
           height: 'sm',
-          action: refreshAction('bus', location, '重新整理附近公車'),
+          action: refreshAction(
+            'bus',
+            location,
+            location.stop ? `重新整理「${value.name}」的全部路線` : '重新整理附近公車',
+          ),
         },
       ],
     },

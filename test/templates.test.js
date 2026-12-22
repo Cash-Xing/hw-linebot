@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import templateBus from '../templates/bus.js'
+import templateParking from '../templates/parking.js'
+import { parseRefresh } from '../utils/refresh.js'
+
+const location = { latitude: 25.0478, longitude: 121.517, city: 'Taipei' }
+
+// 卡片裡所有的文字與按鈕
+const texts = (node) => JSON.stringify(node).match(/"text":"[^"]*"/g) ?? []
+const buttons = (node) => {
+  const found = []
+  const walk = (value) => {
+    if (Array.isArray(value)) value.forEach(walk)
+    else if (value && typeof value === 'object') {
+      if (value.type === 'button') found.push(value.action)
+      Object.values(value).forEach(walk)
+    }
+  }
+  walk(node)
+  return found
+}
+
+const bus = (i) => ({
+  route: `${300 + i}`,
+  destination: '往 捷運市政府站（松壽路）',
+  seconds: 60 * i,
+  eta: `${i} 分`,
+  detail: { area: 'ntpc', route: `1${i}2345`, dir: '0', stop: '123456', sub: undefined },
+})
+const stop = (count, extra = {}) => ({
+  key: '1001234',
+  name: '捷運公館站',
+  address: '羅斯福路4段74號(向北)',
+  lat: 25.0146,
+  lng: 121.5343,
+  distance: 0.12,
+  count,
+  buses: Array.from({ length: count }, (_, i) => bus(i)),
+  hidden: 0,
+  routeCount: count,
+  ...extra,
+})
+
+test('公車站牌：路線沒有列完時，多一個「看全部路線」按鈕', () => {
+  const card = templateBus(stop(5, { hidden: 12, routeCount: 15 }), { location, etaAt: Date.now() })
+  const action = buttons(card).find((value) => value.label === '看全部 15 條路線')
+  assert.ok(action)
+  assert.equal(parseRefresh(action.data).location.stop, '1001234')
+})
+
+test('公車站牌：全部列出、已經在看全部、或指定路線時，不顯示「看全部路線」', () => {
+  const has = (card) => buttons(card).some((value) => value.label.startsWith('看全部'))
+  assert.equal(has(templateBus(stop(3), { location, etaAt: Date.now() })), false)
+  const more = stop(5, { hidden: 12, routeCount: 15 })
+  assert.equal(
+    has(templateBus(more, { location: { ...location, stop: '1001234' }, etaAt: Date.now() })),
+    false,
+  )
+  assert.equal(
+    has(templateBus(more, { location: { ...location, route: '307' }, etaAt: Date.now() })),
+    false,
+  )
+})
+
+test('看全部路線：列出 30 筆時，卡片仍在 LINE 的 30 KB 上限內', () => {
+  const card = templateBus(stop(30), { location: { ...location, stop: '1001234' }, etaAt: 0 })
+  assert.ok(Buffer.byteLength(JSON.stringify(card)) < 30 * 1024)
+})
+
+const place = (extra = {}) => ({
+  id: 'TPE0001',
+  name: '府前廣場地下停車場',
+  address: '臺北市信義區松壽路1號',
+  payment: '計時：小型車40元/時。計次：機車20元/次，隔日另計。',
+  hours: '07:00:00-23:00:00',
+  charging: false,
+  lat: 25.0375,
+  lng: 121.5637,
+  distance: 0.3,
+  available: 120,
+  total: 300,
+  spacesAt: Date.now(),
+  ...extra,
+})
+
+test('機車停車場：標題、機車的收費、重新整理按鈕', () => {
+  const card = templateParking(place(), location, 'motor')
+  const all = texts(card).join()
+  assert.match(all, /機車停車場/)
+  assert.match(all, /20 元\/次/)
+  const refresh = buttons(card).find((value) => value.label === '重新整理')
+  assert.equal(parseRefresh(refresh.data).action, 'motor')
+})
+
+test('營業狀態的標籤：休息中排在最前面，營業中排在車位後面', () => {
+  const pills = (card) => {
+    const row = card.body.contents[2].contents
+    return row.filter((item) => item.type === 'box').map((item) => item.contents[0].text)
+  }
+  const closed = { state: 'closed', opensAt: '07:00', closesAt: '23:00' }
+  assert.deepEqual(pills(templateParking(place({ open: closed }), location)), [
+    '休息中・07:00 開',
+    '車位充足',
+  ])
+  const closing = { state: 'closing', opensAt: '07:00', closesAt: '23:00' }
+  assert.deepEqual(pills(templateParking(place({ open: closing }), location)), [
+    '車位充足',
+    '營業到 23:00',
+  ])
+  assert.deepEqual(pills(templateParking(place({ open: null }), location)), ['車位充足'])
+})

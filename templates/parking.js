@@ -1,6 +1,6 @@
 import { distance } from '../utils/distance.js'
 import { formatDistanceDrive, formatServiceTime, formatTime } from '../utils/format.js'
-import { summarizeFee } from '../utils/parkingFee.js'
+import { summarizeFee, summarizeMotorFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
@@ -17,13 +17,26 @@ const STATUS = {
 }
 
 // 剩 0 格是已滿；剩 3 格以下，或少於總車位一成，算剩不多
-export const parkingStatus = (availableCar, totalCar) => {
-  if (availableCar === null) return STATUS.unknown
-  const available = Number(availableCar)
-  if (available === 0) return STATUS.full
-  const total = Number(totalCar)
-  const fewLimit = Math.max(3, total > 0 ? Math.ceil(total * 0.1) : 0)
-  return available <= fewLimit ? STATUS.few : STATUS.plenty
+// available、total 是剩餘與總車位（汽車停車場是汽車位，機車停車場是機車位）
+export const parkingStatus = (available, total) => {
+  if (available === null || available === undefined) return STATUS.unknown
+  const left = Number(available)
+  if (left === 0) return STATUS.full
+  const all = Number(total)
+  const fewLimit = Math.max(3, all > 0 ? Math.ceil(all * 0.1) : 0)
+  return left <= fewLimit ? STATUS.few : STATUS.plenty
+}
+
+// 營業時間的標籤（只有每天固定時段的停車場才有，24 小時的不顯示），例如「營業到 23:00」「休息中・07:00 開」
+const openPill = (open) => {
+  if (!open) return null
+  if (open.state === 'closed') {
+    return { text: `休息中・${open.opensAt} 開`, color: '#C62828', background: '#FDECEA' }
+  }
+  if (open.state === 'closing') {
+    return { text: `營業到 ${open.closesAt}`, color: '#B26A00', background: '#FFF4E0' }
+  }
+  return { text: '營業中', color: '#2E7D32', background: '#E8F5E9' }
 }
 
 const pill = ({ text, color, background }) => {
@@ -58,8 +71,8 @@ const row = (label, text) => {
 
 // 剩餘車位用大字；剩餘比總車位多（資料有誤）時不顯示總車位，避免看起來矛盾
 const spacesBlock = (value, status, kind) => {
-  if (value.availableCar === null) {
-    const total = Number(value.totalCar) > 0 ? `共 ${value.totalCar} 格・` : ''
+  if (value.available === null || value.available === undefined) {
+    const total = Number(value.total) > 0 ? `共 ${value.total} 格・` : ''
     return {
       type: 'text',
       text: `${total}${KINDS[kind].noSpaces}`,
@@ -68,8 +81,8 @@ const spacesBlock = (value, status, kind) => {
       wrap: true,
     }
   }
-  const available = Number(value.availableCar)
-  const total = Number(value.totalCar)
+  const available = Number(value.available)
+  const total = Number(value.total)
   return {
     type: 'box',
     layout: 'baseline',
@@ -93,19 +106,28 @@ const spacesBlock = (value, status, kind) => {
   }
 }
 
-// 汽車停車場與路邊停車格共用這個樣板，只有文字不同
+// 汽車停車場、機車停車場與路邊停車格共用這個樣板，只有文字與收費的解析不同
 const KINDS = {
   parking: {
     title: '汽車停車場',
     noSpaces: '這座停車場沒有提供即時車位',
     addressLabel: '地址',
     refreshText: '重新整理附近停車場',
+    fee: summarizeFee,
+  },
+  motor: {
+    title: '機車停車場',
+    noSpaces: '這座停車場沒有提供即時機車位',
+    addressLabel: '地址',
+    refreshText: '重新整理附近機車停車場',
+    fee: summarizeMotorFee,
   },
   street: {
     title: '路邊停車格',
     noSpaces: '這段路沒有提供即時車位',
     addressLabel: '路段',
     refreshText: '重新整理附近路邊停車格',
+    fee: summarizeFee,
   },
 }
 
@@ -127,9 +149,9 @@ const navigation = (value, query) => {
 // 分享的文字：名稱、空位、收費、地址與導航連結（網址太長時先拿掉地址與收費）
 const shareText = (value, kind, fee, nav) => {
   const spaces =
-    value.availableCar === null
+    value.available === null || value.available === undefined
       ? ''
-      : `剩 ${value.availableCar} 格空位（${formatTime(value.spacesAt)} 的資料）`
+      : `剩 ${value.available} 格空位（${formatTime(value.spacesAt)} 的資料）`
   return shareUri([
     { text: `🅿️ ${value.name}（${KINDS[kind].title}）` },
     { text: spaces },
@@ -139,12 +161,16 @@ const shareText = (value, kind, fee, nav) => {
   ])
 }
 
-// query 是使用者查詢的位置與條件，給「重新整理」重新查詢用；kind 是 parking 或 street
+// query 是使用者查詢的位置與條件，給「重新整理」重新查詢用；kind 是 parking、motor 或 street
+// value.available、value.total 是剩餘與總車位；value.open 是營業狀態（utils/serviceTime.js 的 openState）
 export default (value, query, kind = 'parking') => {
-  const status = parkingStatus(value.availableCar, value.totalCar)
-  const fee = summarizeFee(value.payment)
+  const status = parkingStatus(value.available, value.total)
+  const fee = KINDS[kind].fee(value.payment)
   const hours = formatServiceTime(value.hours)
   const nav = navigation(value, query)
+  const open = openPill(value.open)
+  // 休息中比車位重要，放在最前面；營業中、營業到幾點放在車位後面
+  const isClosed = value.open?.state === 'closed'
 
   const body = [
     { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true, color: '#212121' },
@@ -154,7 +180,13 @@ export default (value, query, kind = 'parking') => {
       layout: 'horizontal',
       margin: 'sm',
       spacing: 'sm',
-      contents: [pill(status), ...(value.charging ? [pill(CHARGING)] : []), { type: 'filler' }],
+      contents: [
+        ...(open && isClosed ? [pill(open)] : []),
+        pill(status),
+        ...(open && !isClosed ? [pill(open)] : []),
+        ...(value.charging ? [pill(CHARGING)] : []),
+        { type: 'filler' },
+      ],
     },
     // 最近的空位變化，例如「📉 25 分鐘內少了 30 格，可能快滿了」（只有雙北有）
     ...(value.trend
@@ -180,7 +212,7 @@ export default (value, query, kind = 'parking') => {
       { margin: 'lg' },
     ),
   ]
-  if (value.availableCar !== null && value.spacesAt) {
+  if (value.available !== null && value.available !== undefined && value.spacesAt) {
     body.push({
       type: 'text',
       text: `車位更新於 ${formatTime(value.spacesAt)}`,

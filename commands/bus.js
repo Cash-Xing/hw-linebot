@@ -9,7 +9,7 @@ import {
 } from '../utils/http.js'
 import { altText } from '../utils/format.js'
 import { etaText, todayTimes } from '../utils/busPosition.js'
-import { quickReplyItem, refreshAction } from '../utils/refresh.js'
+import { quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
 import { isSafeRouteName, normalizeRoute } from '../utils/routeQuery.js'
 import templateBus from '../templates/bus.js'
 import {
@@ -58,6 +58,8 @@ const NEARBY_KM = 1
 const EXPAND_KM = 3
 const SHOW_STOPS = 5
 const SHOW_BUSES = 5
+// 「看全部路線」最多列出這麼多筆（一張卡片的資料上限是 30 KB，30 筆約 20 KB）
+const MAX_ALL_BUSES = 30
 
 // 新北市：一次平行抓好幾頁；只要有一頁不滿 1000 筆，就代表已經到最後一頁
 // 每抓到一頁就用 map 整理成需要的格式，不保留原始資料，省記憶體
@@ -871,6 +873,13 @@ const emptyReply = (text, query, radius) => {
   return { type: 'text', text, quickReply: { items: [quickReplyItem(action)] } }
 }
 
+// 站牌的代號，給「看全部路線」按鈕找回同一個站牌：雙北用實體站牌編號，TDX 用第一個站位
+// 不是英數字（按鈕資料不接受）時回傳 null，就不顯示按鈕
+const placeKey = (place) => {
+  const key = String(place.locationId ?? place.stops[0]?.id ?? '')
+  return /^[\w-]{1,40}$/.test(key) ? key : null
+}
+
 // 同一條路線、同一個方向的資料可能重複（例如合併的站位都有這條路線），只留一筆
 const unique = (buses, keyOf) => {
   const seen = new Set()
@@ -990,11 +999,23 @@ export default async (event, query = event.message) => {
       return [...tdxPlaces].filter(([area]) => filter(area)).flatMap(([, places]) => places)
     }
     const local = nearby([...mergePlaces(networks), ...placesOf((area) => !isAttached(area))])
-    const nearest = attachIntercity(local, nearby(placesOf(isAttached)))
+    const candidates = attachIntercity(local, nearby(placesOf(isAttached)))
       .map((place) => ({ ...place, stops: place.stops.filter(servesRoute) }))
       .filter((place) => place.stops.length > 0)
       .sort((a, b) => a.distance - b.distance)
-      .slice(0, SHOW_STOPS)
+    // 「看全部路線」只留那一個站牌
+    const nearest = query.stop
+      ? candidates.filter((place) => placeKey(place) === query.stop).slice(0, 1)
+      : candidates.slice(0, SHOW_STOPS)
+
+    if (query.stop && nearest.length === 0) {
+      // 站牌資料更新後代號可能變了，或資料暫時抓不到：請使用者重新查附近公車
+      const text = isPartial
+        ? '部分公車資料暫時無法取得，請稍後再試'
+        : '找不到這個站牌，請重新查詢附近公車'
+      await event.reply(retryReply(text, 'bus', { ...query, stop: null }))
+      return
+    }
 
     if (nearest.length === 0) {
       // 有資料抓不到時，查不到可能只是少了那部分資料，不要說附近沒有站牌
@@ -1158,7 +1179,10 @@ export default async (event, query = event.message) => {
         .sort((a, b) => a.status.order - b.status.order || a.route.localeCompare(b.route, 'zh-TW'))
         .map(({ status, ...bus }) => ({ ...bus, status: status.text, eta: status.text }))
 
+      const all = [...running, ...idle]
+      const buses = all.slice(0, query.stop ? MAX_ALL_BUSES : SHOW_BUSES)
       return {
+        key: placeKey(place),
         name: place.name,
         address: place.address,
         lat: place.lat,
@@ -1169,7 +1193,10 @@ export default async (event, query = event.message) => {
           ? 'tdx'
           : place.source,
         count: running.length,
-        buses: [...running, ...idle].slice(0, SHOW_BUSES),
+        buses,
+        // 沒有列出的筆數；routeCount 是這個站牌有幾條路線（同一條路線的不同方向分開算）
+        hidden: all.length - buses.length,
+        routeCount: new Set(all.map((bus) => `${bus.route}|${bus.destination}`)).size,
       }
     })
 
@@ -1182,10 +1209,17 @@ export default async (event, query = event.message) => {
       },
     }
     let note = null
-    if (routeName) note = `只列出附近 ${radius} 公里內經過 ${routeName} 的站牌`
+    if (query.stop) {
+      const [stop] = stops
+      note = `「${stop.name}」的全部路線（共 ${stop.routeCount} 條）`
+      if (stop.hidden > 0) note += `，太多了只列出前 ${stop.buses.length} 筆`
+    } else if (routeName) note = `只列出附近 ${radius} 公里內經過 ${routeName} 的站牌`
     else if (radius !== NEARBY_KM) note = `查詢範圍：附近 ${radius} 公里內`
     await event.reply(note ? [note, cards] : cards)
   } catch (error) {
-    console.error(error)
+    console.error('公車查詢失敗', error)
+    await event
+      .reply(retryReply('公車資料暫時無法取得，請稍後再試', 'bus', query))
+      .catch((replyError) => console.error(replyError.message))
   }
 }

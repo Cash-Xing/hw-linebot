@@ -78,7 +78,7 @@ const loadSegments = async (city, location) => {
         // 路段的起訖，例如「民族路～康樂街」
         address: start && end ? `${start}～${end}` : (start ?? end ?? ''),
         payment: value.FareDescription ?? '',
-        totalCar: null,
+        total: null,
         hours: '',
         charging: value.HasChargingPoint === 1,
         lat: value.ParkingSegmentPosition.PositionLat,
@@ -119,8 +119,8 @@ const addSpaces = async (city, segments) => {
           ? {
               at,
               // 有資料但沒有汽車位，是機車或其他車種專用的路段
-              totalCar: car?.NumberOfSpaces ?? 0,
-              availableCar: car && car.AvailableSpaces >= 0 ? car.AvailableSpaces : null,
+              total: car?.NumberOfSpaces ?? 0,
+              available: car && car.AvailableSpaces >= 0 ? car.AvailableSpaces : null,
             }
           : { at: null },
       )
@@ -131,25 +131,25 @@ const addSpaces = async (city, segments) => {
     if (!spaces?.at) return segment
     return {
       ...segment,
-      totalCar: spaces.totalCar,
-      availableCar: spaces.availableCar,
+      total: spaces.total,
+      available: spaces.available,
       spacesAt: spaces.at,
-      noCar: spaces.totalCar === 0,
+      noCar: spaces.total === 0,
     }
   })
 }
 
-const isFull = (segment) => segment.availableCar !== null && Number(segment.availableCar) === 0
+const isFull = (segment) => segment.available !== null && Number(segment.available) === 0
 
 // 通知與聊天列表的預覽文字，例如「建國路（120 公尺）剩 3 格」
 const summary = (segments) => {
   return segments
     .map((segment) => {
-      const status = parkingStatus(segment.availableCar, segment.totalCar)
+      const status = parkingStatus(segment.available, segment.total)
       const spaces =
-        segment.availableCar === null || Number(segment.availableCar) === 0
+        segment.available === null || Number(segment.available) === 0
           ? status.text
-          : `剩 ${segment.availableCar} 格`
+          : `剩 ${segment.available} 格`
       return `${segment.name}（${formatDistance(segment.distance)}）${spaces}`
     })
     .join('、')
@@ -183,7 +183,7 @@ export default async (event, query) => {
     const nearby = (await loadSegments(city, query))
       .map((segment) => ({
         ...segment,
-        availableCar: null,
+        available: null,
         spacesAt: null,
         distance: distance(segment.lat, segment.lng, latitude, longitude, 'K'),
       }))

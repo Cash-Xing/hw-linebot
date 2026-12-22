@@ -1,4 +1,5 @@
 // 卡片上共用的文字格式
+import { formatMinutes, parseServiceTime } from './serviceTime.js'
 
 // 1 公里內用公尺，比較直覺；超過用公里，取一位小數
 export const formatDistance = (km) => {
@@ -39,21 +40,18 @@ const timeFormat = new Intl.DateTimeFormat('zh-TW', {
 })
 export const formatTime = (ms) => timeFormat.format(new Date(ms))
 
-// 停車場的營業時間：常見的寫法整理成「24 小時」「07:00～23:00」，其他寫法原樣顯示，太長就截斷
+// 停車場的營業時間：每天固定時段的寫法整理成「24 小時」「07:00～23:00」「18:00～隔日 06:00」，
+// 其他寫法原樣顯示，太長就截斷
 const MAX_HOURS_LENGTH = 30
-const pad = (hour) => String(hour).padStart(2, '0')
 export const formatServiceTime = (text) => {
   const value = (text ?? '').trim()
   if (!value) return ''
-  // 00:00:00-23:59:59、00:00-24:00、0~24時、0~24時(其他詳如登記證所載)
-  if (/^(00:00(:00)?-(23:59(:59)?|24:00(:00)?)|0~24時(\(.*\))?|24小時)$/.test(value))
-    return '24 小時'
-  // 07:00:00-23:00:00
-  let match = /^(\d{2}):(\d{2})(?::\d{2})?-(\d{2}):(\d{2})(?::\d{2})?$/.exec(value)
-  if (match) return `${match[1]}:${match[2]}～${match[3]}:${match[4]}`
-  // 8~22時
-  match = /^(\d{1,2})~(\d{1,2})時$/.exec(value)
-  if (match) return `${pad(match[1])}:00～${pad(match[2])}:00`
+  const hours = parseServiceTime(value)
+  if (hours?.allDay) return '24 小時'
+  if (hours) {
+    const nextDay = hours.close < hours.open ? '隔日 ' : ''
+    return `${formatMinutes(hours.open)}～${nextDay}${formatMinutes(hours.close)}`
+  }
   return value.length > MAX_HOURS_LENGTH ? `${value.slice(0, MAX_HOURS_LENGTH)}…` : value
 }
 

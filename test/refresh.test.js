@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseRefresh, parseRoute, refreshAction, routeAction } from '../utils/refresh.js'
+import {
+  parseRefresh,
+  parseRoute,
+  refreshAction,
+  retryReply,
+  routeAction,
+} from '../utils/refresh.js'
 
 test('按鈕資料可以還原成原本的查詢', () => {
   const query = {
@@ -77,4 +83,28 @@ test('路線詳細的按鈕資料', () => {
   assert.equal(parseRoute('action=route&area=Mars&route=1&dir=0&stop=1'), null)
   assert.equal(parseRoute('action=route&area=tpe&route=1&dir=3&stop=1'), null)
   assert.equal(parseRoute("action=route&area=tpe&route=1' or 1&dir=0&stop=1"), null)
+})
+
+test('機車停車場的按鈕', () => {
+  const action = refreshAction('motor', { latitude: 25.0478, longitude: 121.517 }, '重新整理')
+  assert.equal(parseRefresh(action.data).action, 'motor')
+})
+
+test('看某個站牌的全部路線：只有公車接受 stop，格式不對就忽略', () => {
+  const query = { latitude: 25.0478, longitude: 121.517, stop: 'TXG12345' }
+  const action = refreshAction('bus', query, '看全部路線')
+  assert.equal(action.data, 'action=bus&lat=25.047800&lng=121.517000&stop=TXG12345')
+  assert.equal(parseRefresh(action.data).location.stop, 'TXG12345')
+  assert.equal(parseRefresh('action=parking&lat=25&lng=121&stop=1234').location.stop, undefined)
+  assert.equal(parseRefresh('action=bus&lat=25&lng=121&stop=12%2734').location.stop, undefined)
+})
+
+test('查詢失敗或太久時，附「再查一次」按鈕', () => {
+  const reply = retryReply('請稍後再試', 'parking', { latitude: 25.0478, longitude: 121.517 })
+  assert.equal(reply.text, '請稍後再試')
+  const [item] = reply.quickReply.items
+  assert.equal(item.action.label, '再查一次')
+  assert.equal(parseRefresh(item.action.data).action, 'parking')
+  // 不知道位置時只回覆文字
+  assert.equal(retryReply('請稍後再試', 'parking', {}), '請稍後再試')
 })

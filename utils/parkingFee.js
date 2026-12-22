@@ -75,7 +75,11 @@ export const summarizeFee = (payment) => {
     return { label: '計時', text: `${prices[0]}～${prices[prices.length - 1]} 元/時` }
   }
 
-  // 抓不到時，顯示第一句；太長就截斷。只有標點符號（例如「;」）時當作沒有提供
+  return shortFee(text)
+}
+
+// 抓不到價格時，顯示第一句；太長就截斷。只有標點符號（例如「;」）時當作沒有提供
+const shortFee = (text) => {
   const first = text.split(/[;。]/).find((part) => part.trim()) ?? ''
   const short = first.trim()
   if (!/[\p{L}\p{N}]/u.test(short)) return { label: '收費', text: '未提供' }
@@ -83,4 +87,49 @@ export const summarizeFee = (payment) => {
     label: '收費',
     text: short.length > SHORT_LENGTH ? `${short.slice(0, SHORT_LENGTH)}…` : short,
   }
+}
+
+// ---- 機車的收費 ----
+// 寫法很多種，例如：
+//   新北市：「機車計次20元;機車月租300元」「機車計時10元」「機車免費」
+//   臺北市：「機車：20元/次，隔日另計」「計次：機車20元/次」「計時：小型車150元/時，機車30元/時」
+//          「機車10元/時，當日單次最高收費上限20元/次」「免費停車：機車」「機車：免費停車」
+// 找「機車」後面到下一個車種（或月租、句尾）之間最先出現的價格；月租、季租不顯示
+const MOTOR_PART_END = /小型車|汽車|大客車|大型車|大客|重機|身障|月租|季租|[;。]/
+const MOTOR_PRICES = [
+  {
+    label: '計次',
+    unit: '元/次',
+    pattern: /計次\s*[:：]?\s*(\d[\d,]*)\s*元|(\d[\d,]*)\s*元\s*\/\s*次/,
+  },
+  {
+    label: '計時',
+    unit: '元/時',
+    pattern: /計時\s*[:：]?\s*(\d[\d,]*)\s*元|(\d[\d,]*)\s*元\s*\/\s*小?時/,
+  },
+]
+
+// 回傳 { label, text }，例如 { label: '計次', text: '20 元/次' }、{ label: '收費', text: '免費' }
+export const summarizeMotorFee = (payment) => {
+  const none = { label: '收費', text: '未提供' }
+  if (!payment) return none
+  const text = cleanFee(payment)
+  if (/免費停車\s*[:：]\s*機車/.test(text)) return { label: '收費', text: '免費' }
+  for (const match of text.matchAll(/機車/g)) {
+    const rest = text.slice(match.index + match[0].length)
+    const end = rest.search(MOTOR_PART_END)
+    const part = end === -1 ? rest : rest.slice(0, end)
+    // 同一段有計時和計次時（例如「10元/時，當日上限20元/次」），用先出現的
+    const found = MOTOR_PRICES.map(({ label, unit, pattern }) => {
+      const price = pattern.exec(part)
+      return price && { label, unit, at: price.index, value: price[1] ?? price[2] }
+    })
+      .filter(Boolean)
+      .sort((a, b) => a.at - b.at)[0]
+    if (found) {
+      return { label: found.label, text: `${Number(found.value.replace(/,/g, ''))} ${found.unit}` }
+    }
+    if (/免費/.test(part)) return { label: '收費', text: '免費' }
+  }
+  return none
 }
