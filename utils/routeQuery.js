@@ -34,10 +34,18 @@ const isNotRouteQuery = ({ route, place }) => {
   return (/^[台臺]北$/.test(place) && route === '101') || place.includes('停車')
 }
 
+// 問公車到哪、多久來的問句，拿掉後才是路線（與地名）：「307 到哪了」「307還要多久」「台北車站 307 什麼時候來」
+const ROUTE_QUESTION =
+  /(現在)?(到哪(裡|邊)?了?|在哪(裡|邊)?了?|還要(等)?多久(才會?來|才會?到)?|要等多久|多久(會?來|到)|什麼時候(會?來|到)|幾點(會?來|到)|幾分(會?來|到)|來了(沒|嗎)|快到了(沒|嗎)?|到了(沒|嗎)|的?(動態|位置|到站時間))[?？!！。~～\s]*$/
+// 開頭的「請問」「我在等」「我要搭」，例如「我在等307」
+const ROUTE_PREFIX = /^(請問|我在等|我要搭|我要坐|我想搭|我想坐)\s*/
+
 export const parseRouteQuery = (input) => {
   // 「公車」「客運」自成一段時拿掉，例如「公車 307」「台北101 公車 307」
   const tokens = (input ?? '')
     .trim()
+    .replace(ROUTE_QUESTION, '')
+    .replace(ROUTE_PREFIX, '')
     .split(/\s+/)
     .filter((token) => token && !/^(公車|客運|路線)$/.test(token))
   if (tokens.length === 0) return null

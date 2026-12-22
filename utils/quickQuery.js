@@ -1,5 +1,6 @@
 // 一句話查詢：使用者直接輸入「台北101 停車場」「板橋車站附近的公車」，不用先按選單
-// 回傳 { kind, place }：kind 是 parking、motor（機車停車場）、street 或 bus；place 是地名，沒有地名時是空字串
+// 回傳 { kind, place, sort }：kind 是 parking、motor（機車停車場）、street 或 bus；place 是地名，沒有地名時是空字串；
+// sort 是句子裡的排序條件（「便宜」是 cheap、「有空位」是 available），沒有就不會有這個欄位
 // 文字裡沒有查詢的關鍵字時回傳 null（當作一般聊天，不回覆）
 
 // 關鍵字對應的查詢；比較長的寫在前面，避免「路邊停車格」「機車停車場」被當成「停車」
@@ -15,6 +16,9 @@ const KEYWORDS = [
   ['汽車停車場', 'parking'],
   ['停車場', 'parking'],
   ['停車位', 'parking'],
+  // 「停車格」「停車費」要整個當關鍵字，不然只輸入這三個字時，「格」「費」會被當成地名
+  ['停車格', 'parking'],
+  ['停車費', 'parking'],
   ['停車', 'parking'],
   ['公車站牌', 'bus'],
   ['公車站', 'bus'],
@@ -24,12 +28,36 @@ const KEYWORDS = [
   ['站牌', 'bus'],
 ]
 
-// 地名前後常見的贅字，例如「查詢」「附近的」「在哪」
-const PREFIX = /^(請問|請|我要|我想|幫我|查詢|查|找|搜尋)+/
-const SUFFIX = /(附近|周邊|周圍|旁邊)?(的)?(有哪些|在哪裡?|呢)?[?？!！。\s]*$/
-const BEFORE_KEYWORD = /(附近|周邊|周圍|旁邊)?(的|有)?(汽車|哪些)?$/
+// 地名前後常見的贅字，例如「你好」「查詢」「附近的」「在哪」
+const PREFIX =
+  /^((你好|您好|哈囉|嗨|hi|hello)[\s,，!！~～]*|請問|請|我在|我要|我想|幫我|查詢|查|找|搜尋)+/i
+const SUFFIX = /(附近|周邊|周圍|旁邊)?(的)?(有哪些|在哪裡?|呢|嗎)?[?？!！。\s]*$/
+// 關鍵字前面的問句，例如「哪裡可以停車」「板橋車站有什麼公車」「板橋車站搭公車」「台北車站要找停車位」
+const BEFORE_KEYWORD =
+  /(附近|周邊|周圍|旁邊)?(的)?(哪裡|哪邊|哪)?(有沒有|有什麼|有哪些|有)?(可以|能|要|想)?(找|停|搭|坐|等)?(的)?(汽車|哪些)?$/
+// 關鍵字後面的贅字，例如「停車場在台北101」「停車的地方」
+const AFTER_KEYWORD = /^(在|於|的地方)/
 // 「我在等公車」這類聊天句子，開頭不是地名，當作沒有地名（請使用者傳位置）
-const NOT_PLACE = /^(我|你|妳|他|她|在|要|想|等|去|搭|坐)/
+const NOT_PLACE = /^(我|你|妳|他|她|在|要|想|等|去|搭|坐|哪)/
+
+// 句子裡的排序條件：「便宜的停車場」照價格排、「有空位的停車場」只看有空位的；找到後從句子裡拿掉
+const SORT_WORDS = [
+  ['cheap', /(最|比較)?(便宜|省錢|平價)(一點|點)?的?/g],
+  ['available', /(還有|有)(空位|空車位|車位|位子)的?|空位的?/g],
+]
+// 每種查詢可以用的排序：機車停車場沒有「最便宜」，公車與路邊停車格沒有排序
+const SORT_KINDS = { parking: ['cheap', 'available'], motor: ['available'] }
+
+const takeSorts = (text) => {
+  const sorts = []
+  let rest = text
+  for (const [sort, pattern] of SORT_WORDS) {
+    const next = rest.replace(pattern, ' ')
+    if (next !== rest) sorts.push(sort)
+    rest = next
+  }
+  return { sorts, rest }
+}
 
 const tidy = (text) => {
   return text.replace(/\s+/g, ' ').trim().replace(PREFIX, '').replace(SUFFIX, '').trim()
@@ -41,15 +69,45 @@ const HELP =
 export const isHelpRequest = (input) => HELP.test((input ?? '').trim())
 
 export const parseQuickQuery = (input) => {
-  const text = (input ?? '').trim()
+  const { sorts, rest: text } = takeSorts((input ?? '').trim())
   for (const [keyword, kind] of KEYWORDS) {
     const at = text.indexOf(keyword)
     if (at === -1) continue
     // 關鍵字前面或後面的文字當作地名：「台北101 停車場」「停車場 台北101」
     const before = tidy(text.slice(0, at)).replace(BEFORE_KEYWORD, '').trim()
-    const after = tidy(text.slice(at + keyword.length).replace(/^(在|於)/, ''))
+    const after = tidy(
+      text
+        .slice(at + keyword.length)
+        .trim()
+        .replace(AFTER_KEYWORD, ''),
+    )
     const place = tidy(before || after)
-    return { kind, place: NOT_PLACE.test(place) ? '' : place }
+    const sort = sorts.find((name) => SORT_KINDS[kind]?.includes(name))
+    return { kind, place: NOT_PLACE.test(place) ? '' : place, ...(sort ? { sort } : {}) }
   }
   return null
+}
+
+// 打招呼、道謝、道別：整句都是招呼語才算（「你好 台北101 停車場」仍然是查詢）
+// 回傳 morning、hello、thanks、night、bye；不是招呼語時回傳 null（「88」可能是公車路線，不當成掰掰）
+const GREETINGS = [
+  ['morning', /^(早安|早|早上好|早啊)$/],
+  [
+    'hello',
+    /^((你|妳|您)好(嗎|呀|啊|喔)?|哈[囉嘍摟]|嗨+|安安|hi+|hello|hey|午安|晚上好|在嗎|有人嗎)$/,
+  ],
+  [
+    'thanks',
+    /^(謝謝|感謝|多謝|感恩|謝啦|謝了|thx|thanks?|thankyou|tks|3q)(你|妳|您|啦|喔|囉|哦)*$/,
+  ],
+  ['night', /^晚安(啦|囉|喔)?$/],
+  ['bye', /^(掰掰?|拜拜|再見|bye(bye)?)(啦|囉|喔)*$/],
+]
+export const greetingOf = (input) => {
+  // 統一全形半形與大小寫，拿掉標點、空白與表情符號，例如「哈囉～」「Hi!」「謝謝 🙏」
+  const text = (input ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
+  return GREETINGS.find(([, pattern]) => pattern.test(text))?.[0] ?? null
 }

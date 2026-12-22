@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isHelpRequest, parseQuickQuery } from '../utils/quickQuery.js'
+import { greetingOf, isHelpRequest, parseQuickQuery } from '../utils/quickQuery.js'
 
 test('一句話查詢：地名在前或在後都可以', () => {
   assert.deepEqual(parseQuickQuery('台北101 停車場'), { kind: 'parking', place: '台北101' })
@@ -67,4 +67,98 @@ test('機車停車場不會被當成汽車停車場', () => {
   assert.deepEqual(parseQuickQuery('板橋車站 機車位'), { kind: 'motor', place: '板橋車站' })
   assert.deepEqual(parseQuickQuery('我要停機車'), { kind: 'motor', place: '' })
   assert.deepEqual(parseQuickQuery('台北101 汽車停車場'), { kind: 'parking', place: '台北101' })
+})
+
+test('問句裡的贅字不會被當成地名', () => {
+  assert.deepEqual(parseQuickQuery('哪裡可以停車'), { kind: 'parking', place: '' })
+  assert.deepEqual(parseQuickQuery('台北101附近哪裡可以停車'), {
+    kind: 'parking',
+    place: '台北101',
+  })
+  assert.deepEqual(parseQuickQuery('板橋車站有什麼公車'), { kind: 'bus', place: '板橋車站' })
+  assert.deepEqual(parseQuickQuery('板橋車站搭公車'), { kind: 'bus', place: '板橋車站' })
+  assert.deepEqual(parseQuickQuery('我在台北車站要找停車位'), {
+    kind: 'parking',
+    place: '台北車站',
+  })
+  assert.deepEqual(parseQuickQuery('國父紀念館附近有沒有停車場'), {
+    kind: 'parking',
+    place: '國父紀念館',
+  })
+  assert.deepEqual(parseQuickQuery('你好 台北101 停車場'), { kind: 'parking', place: '台北101' })
+  assert.deepEqual(parseQuickQuery('我要搭公車'), { kind: 'bus', place: '' })
+})
+
+test('「停車費」「停車格」只有關鍵字時沒有地名', () => {
+  assert.deepEqual(parseQuickQuery('停車費'), { kind: 'parking', place: '' })
+  assert.deepEqual(parseQuickQuery('停車格'), { kind: 'parking', place: '' })
+  assert.deepEqual(parseQuickQuery('台北101停車費'), { kind: 'parking', place: '台北101' })
+  assert.deepEqual(parseQuickQuery('停車的地方'), { kind: 'parking', place: '' })
+})
+
+test('地名的結尾不會被誤刪', () => {
+  for (const place of ['高等法院', '好市多', '饒河街夜市', '大安森林公園', '南港展覽館']) {
+    assert.deepEqual(parseQuickQuery(`${place} 停車場`), { kind: 'parking', place }, place)
+  }
+})
+
+test('「便宜」「有空位」直接當成排序條件', () => {
+  assert.deepEqual(parseQuickQuery('台北車站 便宜的停車場'), {
+    kind: 'parking',
+    place: '台北車站',
+    sort: 'cheap',
+  })
+  assert.deepEqual(parseQuickQuery('台北101 最便宜停車場'), {
+    kind: 'parking',
+    place: '台北101',
+    sort: 'cheap',
+  })
+  assert.deepEqual(parseQuickQuery('西門町有空位的停車場'), {
+    kind: 'parking',
+    place: '西門町',
+    sort: 'available',
+  })
+  assert.deepEqual(parseQuickQuery('還有空位的停車場嗎'), {
+    kind: 'parking',
+    place: '',
+    sort: 'available',
+  })
+  assert.deepEqual(parseQuickQuery('有空位的機車停車場'), {
+    kind: 'motor',
+    place: '',
+    sort: 'available',
+  })
+})
+
+test('機車停車場沒有「最便宜」，公車沒有排序', () => {
+  assert.deepEqual(parseQuickQuery('比較便宜的機車停車場'), { kind: 'motor', place: '' })
+  assert.deepEqual(parseQuickQuery('台北車站 有空位的公車'), { kind: 'bus', place: '台北車站' })
+})
+
+test('打招呼、道謝、道別', () => {
+  const cases = {
+    hello: ['你好', '哈囉～', 'Hi!', 'HELLO', '嗨嗨', '午安', '你好嗎', '在嗎？', '安安'],
+    morning: ['早安', '早'],
+    thanks: ['謝謝', '謝謝你！', '感謝您 🙏', 'Thanks', '3Q'],
+    night: ['晚安'],
+    bye: ['掰掰', 'Bye bye', '再見'],
+  }
+  for (const [type, texts] of Object.entries(cases)) {
+    for (const text of texts) assert.equal(greetingOf(text), type, text)
+  }
+})
+
+test('不是單純的招呼語：仍然照原本的方式處理', () => {
+  for (const text of [
+    '你好 台北101 停車場',
+    '謝謝 台北101',
+    '好',
+    '早餐',
+    '88',
+    '307',
+    '',
+    '說明',
+  ]) {
+    assert.equal(greetingOf(text), null, text)
+  }
 })

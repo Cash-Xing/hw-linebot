@@ -26,7 +26,8 @@ import { addHealthCheck, keepAwake, keepAwakeUrl } from './utils/keepAwake.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
-import { isHelpRequest, parseQuickQuery } from './utils/quickQuery.js'
+import { greetingOf, isHelpRequest, parseQuickQuery } from './utils/quickQuery.js'
+import templateGreeting from './templates/greeting.js'
 import templateHelp from './templates/help.js'
 import { parseRouteQuery } from './utils/routeQuery.js'
 
@@ -107,7 +108,7 @@ const askPlace = async (event, kind, text, places, extra) => {
     const { latitude, longitude, city } = place
     const action = refreshAction(
       kind,
-      { latitude, longitude, city, route: extra.route },
+      { latitude, longitude, city, route: extra.route, sort: extra.sort },
       `查詢「${place.label}」附近的${target}`,
       label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label,
     )
@@ -122,7 +123,7 @@ const askPlace = async (event, kind, text, places, extra) => {
 }
 
 // 使用者在等待傳位置時輸入文字，當作地名查詢
-// extra 是查詢的其他條件，例如 { route: '307' }
+// extra 是查詢的其他條件，例如 { route: '307' }、{ sort: 'cheap' }
 const searchPlace = async (event, kind, text, extra = {}) => {
   if (text.length > MAX_QUERY_LENGTH) {
     await askLocation(
@@ -154,7 +155,7 @@ const searchPlace = async (event, kind, text, extra = {}) => {
     runQuery(
       event,
       kind,
-      { latitude, longitude, city, route: extra.route },
+      { latitude, longitude, city, route: extra.route, sort: extra.sort },
       `以「${label}」附近查詢\n${OSM_ATTRIBUTION}`,
     )
   } catch (error) {
@@ -199,6 +200,7 @@ bot.on('message', (event) => {
   if (event.message.type === 'text') {
     // 舊名稱「附近停車場」「附近公車」也接受，聊天紀錄裡舊的按鈕仍然可以用
     const text = event.message.text.trim()
+    const greeting = greetingOf(text)
     if (text === '查詢附近汽車停車場' || text === '附近停車場') {
       askLocation(event, 'parking', prompts.parking)
       // 使用者在地圖上選位置的這段時間，先在背景抓即時資料，回覆會比較快
@@ -211,6 +213,12 @@ bot.on('message', (event) => {
       prefetchBus()
     } else if (isHelpRequest(text)) {
       event.reply(templateHelp()).catch((error) => console.error(error))
+    } else if (greeting) {
+      // 打招呼、道謝、道別：只在一對一聊天時回覆，群組裡大家互相打招呼時不插話
+      // 也不會被當成地名查詢（例如請使用者傳位置之後回了一句「謝謝」）
+      if (event.source.type === 'user') {
+        event.reply(templateGreeting(greeting)).catch((error) => console.error(error))
+      }
     } else if (text) {
       // 指定公車路線，例如「307」「台北101 307」
       const line = parseRouteQuery(text)
@@ -219,20 +227,24 @@ bot.on('message', (event) => {
         return
       }
       // 一句話查詢，例如「台北101 停車場」；只有關鍵字（例如「公車」）時請使用者傳位置
+      // 句子裡有「便宜」「有空位」時，直接用那種排序
       const quick = parseQuickQuery(text)
+      const extra = quick?.sort ? { sort: quick.sort } : {}
       if (quick?.place) {
         takeLocationRequest(event.source.userId)
-        searchPlace(event, quick.kind, quick.place)
+        searchPlace(event, quick.kind, quick.place, extra)
         return
       }
       if (quick) {
-        askLocation(event, quick.kind, prompts[quick.kind])
+        askLocation(event, quick.kind, prompts[quick.kind], extra)
         prefetch[quick.kind]()
         return
       }
       // 輸入查詢指令後打的字當作地名；沒有在等待傳位置時不理會
       const request = peekLocationRequest(event.source.userId)
-      if (request) searchPlace(event, request.kind, text, { route: request.route })
+      if (request) {
+        searchPlace(event, request.kind, text, { route: request.route, sort: request.sort })
+      }
     }
   } else if (event.message.type === 'location') {
     const request = takeLocationRequest(event.source.userId)
@@ -244,6 +256,7 @@ bot.on('message', (event) => {
         longitude,
         city: detectCity(address),
         route: request.route,
+        sort: request.sort,
       })
     } else {
       // 沒有先選擇查詢項目（或已逾時）就傳位置

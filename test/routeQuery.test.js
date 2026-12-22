@@ -60,3 +60,29 @@ test('按鈕資料裡的路線名稱：可以有括號與中文，不能有引�
   assert.equal(isSafeRouteName(''), false)
   assert.equal(isSafeRouteName('一二三四五六七八九十一二三'), false)
 })
+
+test('問公車到哪、多久來的問句', () => {
+  assert.deepEqual(parseRouteQuery('307 到哪了'), { route: '307', place: '' })
+  assert.deepEqual(parseRouteQuery('307還要多久'), { route: '307', place: '' })
+  assert.deepEqual(parseRouteQuery('紅25在哪'), { route: '紅25', place: '' })
+  assert.deepEqual(parseRouteQuery('307公車到哪裡了？'), { route: '307', place: '' })
+  assert.deepEqual(parseRouteQuery('我在等307'), { route: '307', place: '' })
+  assert.deepEqual(parseRouteQuery('請問 紅25 還要等多久'), { route: '紅25', place: '' })
+  assert.deepEqual(parseRouteQuery('台北車站 307 什麼時候來'), {
+    route: '307',
+    place: '台北車站',
+  })
+  assert.deepEqual(parseRouteQuery('板橋 307 公車 幾分來'), { route: '307', place: '板橋' })
+})
+
+test('沒有路線的問句不是路線查詢', () => {
+  for (const text of [
+    '台北101 在哪',
+    '台北 101 在哪',
+    '台北車站 公車 什麼時候來',
+    '在哪',
+    '到哪了',
+  ]) {
+    assert.equal(parseRouteQuery(text), null, text)
+  }
+})

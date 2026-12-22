@@ -18,9 +18,14 @@ export const rememberLocation = (userId, { latitude, longitude, city }) => {
 }
 
 // 記住使用者接下來傳的位置（或地名）是要查哪一種資料（例如 parking、bus）
-// extra 是查詢的其他條件，例如 { route: '307' }
+// extra 是查詢的其他條件，例如 { route: '307' }、{ sort: 'available' }
 export const expectLocation = (userId, kind, extra = {}) => {
-  waiting.set(userId, { kind, route: extra.route ?? null, time: Date.now() })
+  waiting.set(userId, {
+    kind,
+    route: extra.route ?? null,
+    sort: extra.sort ?? null,
+    time: Date.now(),
+  })
 }
 
 export const lastLocation = (userId) => {
@@ -64,10 +69,10 @@ export const askLocation = async (event, kind, text, extra = {}) => {
   }
 }
 
-// 回傳 { kind, route }；沒有或已過期就回傳 null
+// 回傳 { kind, route, sort }；沒有或已過期就回傳 null
 const validRequest = (request) => {
   return request && Date.now() - request.time < WAIT_MS
-    ? { kind: request.kind, route: request.route }
+    ? { kind: request.kind, route: request.route, sort: request.sort }
     : null
 }
 
