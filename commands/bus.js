@@ -10,6 +10,7 @@ import {
 import { altText } from '../utils/format.js'
 import { etaText, todayTimes } from '../utils/busPosition.js'
 import { quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
+import { pickStops } from '../utils/stopOrder.js'
 import { isSafeRouteName, normalizeRoute } from '../utils/routeQuery.js'
 import templateBus from '../templates/bus.js'
 import {
@@ -57,6 +58,9 @@ const ETA_RETRY_MS_AFTER_FAIL = 30 * 1000
 const NEARBY_KM = 1
 const EXPAND_KM = 3
 const SHOW_STOPS = 5
+// 先看最近的這幾個站牌的到站時間，有班車在路上的排前面，再取前 SHOW_STOPS 個
+// （雙北的到站資料本來就是整個城市一起抓；TDX 一次最多查 60 個站位，10 個站牌仍然是 1 次呼叫）
+const POOL_STOPS = 10
 const SHOW_BUSES = 5
 // 「看全部路線」最多列出這麼多筆（一張卡片的資料上限是 30 KB，30 筆約 20 KB）
 const MAX_ALL_BUSES = 30
@@ -1003,10 +1007,10 @@ export default async (event, query = event.message) => {
       .map((place) => ({ ...place, stops: place.stops.filter(servesRoute) }))
       .filter((place) => place.stops.length > 0)
       .sort((a, b) => a.distance - b.distance)
-    // 「看全部路線」只留那一個站牌
+    // 「看全部路線」只留那一個站牌；否則先取最近的 POOL_STOPS 個，查完到站時間再挑
     const nearest = query.stop
       ? candidates.filter((place) => placeKey(place) === query.stop).slice(0, 1)
-      : candidates.slice(0, SHOW_STOPS)
+      : candidates.slice(0, POOL_STOPS)
 
     if (query.stop && nearest.length === 0) {
       // 站牌資料更新後代號可能變了，或資料暫時抓不到：請使用者重新查附近公車
@@ -1132,10 +1136,12 @@ export default async (event, query = event.message) => {
       await event.reply('公車到站資料更新中，請稍後再試')
       return
     }
-    // 卡片上顯示的更新時間，取用到的資料裡最舊的一份
-    const etaAt = Math.min(...usedEtas.map((eta) => eta.at))
-
-    const stops = nearest.map((place) => {
+    const pool = nearest.map((place) => {
+      // 這個站牌用到的到站資料時間，卡片上的更新時間取顯示的站牌裡最舊的一份
+      const etaAts = place.stops
+        .map(etaOf)
+        .filter(Boolean)
+        .map((eta) => eta.at)
       const allRoutes = place.stops.flatMap((stop) => {
         const eta = etaOf(stop)
         if (!eta) return []
@@ -1197,8 +1203,12 @@ export default async (event, query = event.message) => {
         // 沒有列出的筆數；routeCount 是這個站牌有幾條路線（同一條路線的不同方向分開算）
         hidden: all.length - buses.length,
         routeCount: new Set(all.map((bus) => `${bus.route}|${bus.destination}`)).size,
+        etaAt: Math.min(...etaAts),
       }
     })
+    const stops = pickStops(pool, SHOW_STOPS)
+    const shownAt = Math.min(...stops.map((stop) => stop.etaAt))
+    const etaAt = Number.isFinite(shownAt) ? shownAt : Math.min(...usedEtas.map((eta) => eta.at))
 
     const cards = {
       type: 'flex',

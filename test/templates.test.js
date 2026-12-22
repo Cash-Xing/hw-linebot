@@ -110,3 +110,16 @@ test('營業狀態的標籤：休息中排在最前面，營業中排在車位�
   ])
   assert.deepEqual(pills(templateParking(place({ open: null }), location)), ['車位充足'])
 })
+
+test('估算停車費：汽車停車場多一列「估算」，機車停車場沒有', () => {
+  const rows = (card) => card.body.contents.at(-2).contents.map((row) => row.contents)
+  const findRow = (card, label) => rows(card).find(([first]) => first.text === label)?.[1].text
+  const query = { ...location, hours: 2 }
+  assert.equal(findRow(templateParking(place(), query), '估算'), '停 2 小時：約 80 元')
+  assert.equal(
+    findRow(templateParking(place({ payment: '小型車月租3000元;' }), query), '估算'),
+    '停 2 小時：無法估算',
+  )
+  assert.equal(findRow(templateParking(place(), location), '估算'), undefined)
+  assert.equal(findRow(templateParking(place(), query, 'motor'), '估算'), undefined)
+})

@@ -6,11 +6,18 @@
 const VEHICLES = ['小型車', '汽車', '機車', '大客車', '大型車', '大客', '身障']
 const CAR_VEHICLES = ['小型車', '汽車']
 const SHORT_LENGTH = 30
+// 每小時超過這個價格的當成資料寫錯（例如新北市有「小型車計時2200元」，其實是月租）；臺北市最貴約 300 元/時
+const MAX_HOURLY = 500
 
-// 價格前面最近提到的車種；同一句（以 ; 或 。分隔）裡沒有提到車種時回傳 null
-const vehicleBefore = (text, index) => {
+// 同一句（以 ; 或 。分隔）裡，index 前面的文字
+const sentenceBefore = (text, index) => {
   const sentenceStart = Math.max(text.lastIndexOf(';', index), text.lastIndexOf('。', index)) + 1
-  const before = text.slice(sentenceStart, index)
+  return text.slice(sentenceStart, index)
+}
+
+// 價格前面最近提到的車種；同一句裡沒有提到車種時回傳 null
+const vehicleBefore = (text, index) => {
+  const before = sentenceBefore(text, index)
   let nearest = null
   let nearestAt = -1
   for (const vehicle of VEHICLES) {
@@ -42,7 +49,7 @@ const hourlyPrices = (text) => {
       }
     }
   }
-  return [...prices].filter((price) => price > 0).sort((a, b) => a - b)
+  return [...prices].filter((price) => price > 0 && price <= MAX_HOURLY).sort((a, b) => a - b)
 }
 
 // 統一全形分號，並拿掉括號裡的補充說明（例如「（含大型重型機車）」會干擾車種判斷）
@@ -132,4 +139,58 @@ export const summarizeMotorFee = (payment) => {
     if (/免費/.test(part)) return { label: '收費', text: '免費' }
   }
   return none
+}
+
+// ---- 停車費試算 ----
+// 汽車的計次價格，例如新北市「小型車計次100元」、臺北市「計次：小型車100元/次」
+const PER_ENTRY_PATTERN = /計次\s*[:：]?\s*(\d[\d,]*)\s*元|(\d[\d,]*)\s*元\s*\/\s*次/g
+// 只在特定情況開放，例如「計次：30元/次(限團體租借本校場地時臨時使用)」
+const RESTRICTED_PATTERN = /限[^;。；]{0,12}(?:團體|活動)/
+// 汽車的當日最高收費，例如「當日單次停車最高收費上限150元/日」「當日最高上限230元」
+const DAILY_CAP_PATTERN = /(?:最高|上限)[^\d;。]{0,10}?(\d[\d,]*)\s*元/g
+
+// 汽車（或沒寫車種）的金額，由小到大；機車、大客車等其他車種的不算
+// strict 時，同一句前面提到重機（重型機車）的也不算：計時的重機常和汽車同價，計次的不一定
+const carAmounts = (text, pattern, { strict = false } = {}) => {
+  const amounts = []
+  for (const match of text.matchAll(pattern)) {
+    const vehicle = vehicleBefore(text, match.index)
+    if (strict && vehicle === null && sentenceBefore(text, match.index).includes('重機')) continue
+    if (vehicle === null || CAR_VEHICLES.includes(vehicle)) {
+      amounts.push(Number((match[1] ?? match[2]).replace(/,/g, '')))
+    }
+  }
+  return amounts.filter((amount) => amount > 0).sort((a, b) => a - b)
+}
+
+const range = (low, high) => (low === high ? `${low}` : `${low}～${high}`)
+
+// 汽車停 hours 小時大約要多少錢，回傳 { low, high, text }；抓不到價格時回傳 null
+// - 計時：每小時價格乘上時數；分時段、平假日價格不同時是一個範圍，有當日最高收費時不超過上限
+// - 沒有計時、只有計次：計次的價格（隔日另計，一天內只算一次）
+// 首小時另計、未滿 1 小時怎麼算、免費時段這些規則不考慮，只是估計
+export const estimateFee = (payment, hours) => {
+  if (!payment || !(hours > 0)) return null
+  const text = cleanFee(payment)
+
+  const prices = hourlyPrices(text)
+  if (prices.length > 0) {
+    const cap = carAmounts(text, DAILY_CAP_PATTERN)[0] ?? Infinity
+    const low = Math.min(prices[0] * hours, cap)
+    const high = Math.min(prices[prices.length - 1] * hours, cap)
+    if (high < cap) return { low, high, text: `約 ${range(low, high)} 元` }
+    if (low === high) return { low, high, text: `${cap} 元（當日最高）` }
+    return { low, high, text: `約 ${range(low, high)} 元（當日最高 ${cap} 元）` }
+  }
+
+  // 限團體活動等特定情況才開放的計次（例如學校停車場），一般人不能用，不算
+  const restricted = RESTRICTED_PATTERN.test(payment)
+  const entries = restricted ? [] : carAmounts(text, PER_ENTRY_PATTERN, { strict: true })
+  if (entries.length > 0) {
+    const [low, high] = [entries[0], entries[entries.length - 1]]
+    return { low, high, text: `${range(low, high)} 元（計次）` }
+  }
+
+  if (/(?:小型車|汽車)\s*[:：]?\s*免費/.test(text)) return { low: 0, high: 0, text: '免費' }
+  return null
 }

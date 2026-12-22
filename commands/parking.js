@@ -5,10 +5,10 @@ import { cached } from '../utils/cached.js'
 import { getData, REALTIME_TIMEOUT_MS, STATIC_TIMEOUT_MS } from '../utils/http.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
-import { hourlyPrice } from '../utils/parkingFee.js'
+import { estimateFee, hourlyPrice } from '../utils/parkingFee.js'
 import { spacesTrend } from '../utils/spacesTrend.js'
 import { openState } from '../utils/serviceTime.js'
-import { quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
+import { PARKING_HOURS, quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
 import { hasStreetData } from './street.js'
 import {
   boundsFilter,
@@ -407,20 +407,30 @@ const summary = (places) => {
     .join('、')
 }
 
-// 排序方式：預設休息中、已滿的排最後，其餘照距離；cheap 照每小時價格（抓不到價格的排後面）；
+// 排序方式：預設休息中、已滿的排最後，其餘照距離；cheap 照每小時價格（抓不到價格的排後面，
+// 有估算停車費時照停 hours 小時的估計價格）；
 // available 只留確定有空位、而且不在休息時間的
+// 估算停車費預設停幾小時，以及結果前面的說明
+const DEFAULT_HOURS = 2
+const ESTIMATE_NOTE =
+  '停車費是依收費說明估算的：分時段、平假日價格不同時是一個範圍，未滿 1 小時等計費規則沒有算進去，實際以現場公告為準'
 const SORT_NOTES = {
   cheap: '依每小時價格由低到高排列（抓不到價格的排在後面）',
   available: '只列出目前確定有空位、不在休息時間的停車場',
 }
-const pickPlaces = (places, sort) => {
+const pickPlaces = (places, sort, hours = null) => {
   if (sort === 'available') {
     return places
       .filter((place) => Number(place.available) > 0 && !isClosed(place))
       .sort((a, b) => a.distance - b.distance)
   }
   if (sort === 'cheap') {
-    const price = (place) => hourlyPrice(place.payment) ?? Infinity
+    const price = (place) => {
+      if (!hours) return hourlyPrice(place.payment) ?? Infinity
+      // 估計是一個範圍時（例如夜間便宜很多）取中間值，避免只有夜間便宜的排到前面
+      const estimate = estimateFee(place.payment, hours)
+      return estimate ? (estimate.low + estimate.high) / 2 : Infinity
+    }
     return places.sort(
       (a, b) => rank(a) - rank(b) || price(a) - price(b) || a.distance - b.distance,
     )
@@ -430,7 +440,8 @@ const pickPlaces = (places, sort) => {
 
 // 結果下方的快速回覆：切換排序方式、看路邊停車格、切換汽車／機車停車場
 // 機車不提供「最便宜」：機車多半是計次收費，和計時的價格不能直接比較
-const optionItems = (query) => {
+// 汽車停車場還有「估算停車費」（預設停 2 小時），估算中可以改成停幾小時；estimate 是 false 時不放這些按鈕
+const optionItems = (query, { estimate = true } = {}) => {
   const vehicle = vehicleOf(query)
   const { action, name } = VEHICLES[vehicle]
   const sorts = [
@@ -443,6 +454,16 @@ const optionItems = (query) => {
     .map(([sort, label, text]) =>
       quickReplyItem(refreshAction(action, { ...query, sort }, text, label)),
     )
+  if (vehicle === 'car' && estimate) {
+    const hours = query.hours
+      ? PARKING_HOURS.filter((value) => value !== query.hours)
+      : [DEFAULT_HOURS]
+    for (const value of hours) {
+      const label = query.hours ? `停 ${value} 小時` : '估算停車費'
+      const text = `估算停 ${value} 小時的停車費`
+      items.push(quickReplyItem(refreshAction(action, { ...query, hours: value }, text, label)))
+    }
+  }
   if (vehicle === 'car' && hasStreetData(query.city)) {
     items.push(
       quickReplyItem(
@@ -470,7 +491,9 @@ const optionItems = (query) => {
 // 查不到時的回覆；還能擴大範圍時多一個「擴大到 5 公里」按鈕
 const emptyReply = (text, query, radius) => {
   const { action, name } = VEHICLES[vehicleOf(query)]
-  const items = optionItems(query).filter((item) => item.action.data.includes('sort=') === false)
+  const items = optionItems(query, { estimate: false }).filter(
+    (item) => item.action.data.includes('sort=') === false,
+  )
   if (radius < EXPAND_KM) {
     items.unshift(
       quickReplyItem(
@@ -496,6 +519,8 @@ export default async (event, query = event.message) => {
     const radius = query.radius ?? NEARBY_KM
     // 機車不提供「最便宜」（按鈕資料被改過才會有）
     const sort = vehicle === 'motor' && query.sort === 'cheap' ? null : query.sort
+    // 估算停車費的時數（只有汽車停車場）
+    const hours = vehicle === 'car' ? (query.hours ?? null) : null
     const tdxCity =
       vehicle === 'car' && query.city && !DOUBLE_TAIPEI.includes(query.city) && hasTdxKey()
         ? query.city
@@ -556,7 +581,7 @@ export default async (event, query = event.message) => {
       }))
       .filter((place) => place.distance <= radius)
       .map((place) => ({ ...place, open: openState(place.hours, now) }))
-    const nearest = pickPlaces(candidates, sort).slice(0, SHOW_PLACES)
+    const nearest = pickPlaces(candidates, sort, hours).slice(0, SHOW_PLACES)
 
     // 雙北以外查機車停車場：說明只有雙北的資料（不管雙北的資料有沒有抓到）
     if (nearest.length === 0 && vehicle === 'motor' && !hasMotorData(query.city)) {
@@ -607,7 +632,10 @@ export default async (event, query = event.message) => {
     // 換了排序方式或範圍時，先說明這次是怎麼列的
     const notes = [
       radius !== NEARBY_KM ? `查詢範圍：附近 ${radius} 公里內` : '',
-      SORT_NOTES[sort] ?? '',
+      sort === 'cheap' && hours
+        ? `依停 ${hours} 小時的估計停車費由低到高排列（是範圍的取中間值，抓不到價格的排在後面）`
+        : (SORT_NOTES[sort] ?? ''),
+      hours ? ESTIMATE_NOTE : '',
     ].filter(Boolean)
     await event.reply(notes.length > 0 ? [notes.join('\n'), cards] : cards)
   } catch (error) {

@@ -1,6 +1,6 @@
 import { distance } from '../utils/distance.js'
 import { formatDistanceDrive, formatServiceTime, formatTime } from '../utils/format.js'
-import { summarizeFee, summarizeMotorFee } from '../utils/parkingFee.js'
+import { estimateFee, summarizeFee, summarizeMotorFee } from '../utils/parkingFee.js'
 import { refreshAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
@@ -52,6 +52,11 @@ const pill = ({ text, color, background }) => {
     paddingBottom: '2px',
     contents: [{ type: 'text', text, color, size: 'xs', weight: 'bold' }],
   }
+}
+
+// 停車費試算的文字，例如「停 2 小時：約 60 元」「停 8 小時：150 元（當日最高）」
+const estimateText = (payment, hours) => {
+  return `停 ${hours} 小時：${estimateFee(payment, hours)?.text ?? '無法估算'}`
 }
 
 // 有充電樁的停車場多一個標籤
@@ -163,9 +168,12 @@ const shareText = (value, kind, fee, nav) => {
 
 // query 是使用者查詢的位置與條件，給「重新整理」重新查詢用；kind 是 parking、motor 或 street
 // value.available、value.total 是剩餘與總車位；value.open 是營業狀態（utils/serviceTime.js 的 openState）
+// query.hours 有值時（汽車停車場的「估算停車費」），多一列停這麼多小時大約要多少錢
 export default (value, query, kind = 'parking') => {
   const status = parkingStatus(value.available, value.total)
   const fee = KINDS[kind].fee(value.payment)
+  const estimate =
+    kind === 'parking' && query.hours ? estimateText(value.payment, query.hours) : null
   const hours = formatServiceTime(value.hours)
   const nav = navigation(value, query)
   const open = openPill(value.open)
@@ -206,6 +214,7 @@ export default (value, query, kind = 'parking') => {
       THEME,
       [
         row(fee.label, fee.text),
+        ...(estimate ? [row('估算', estimate)] : []),
         ...(hours ? [row('營業', hours)] : []),
         row(KINDS[kind].addressLabel, value.address || '未提供'),
       ],

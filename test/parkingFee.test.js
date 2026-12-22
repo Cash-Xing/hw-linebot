@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hourlyPrice, summarizeFee, summarizeMotorFee } from '../utils/parkingFee.js'
+import { estimateFee, hourlyPrice, summarizeFee, summarizeMotorFee } from '../utils/parkingFee.js'
 
 test('抓出汽車每小時的價格', () => {
   assert.deepEqual(summarizeFee('小型車計時30元'), { label: '計時', text: '30 元/時' })
@@ -73,4 +73,62 @@ test('機車的收費：只有月租、重型機車或沒有提到機車時是�
   ]) {
     assert.deepEqual(summarizeMotorFee(payment), { label: '收費', text: '未提供' }, payment)
   }
+})
+
+test('每小時價格太高的當成資料寫錯（其實是月租）', () => {
+  assert.deepEqual(summarizeFee('小型車計時20元;小型車計時10元;小型車計時2200元;'), {
+    label: '計時',
+    text: '10～20 元/時',
+  })
+  assert.equal(hourlyPrice('小型車計時4300元;'), null)
+  assert.deepEqual(summarizeFee('計時：小型車300元/時，停車全程以半小時計。'), {
+    label: '計時',
+    text: '300 元/時',
+  })
+})
+
+test('停車費試算：每小時價格乘上時數', () => {
+  assert.deepEqual(estimateFee('小型車計時60元;', 2), { low: 120, high: 120, text: '約 120 元' })
+  assert.equal(
+    estimateFee('計時:汽車40元/時(08-20)，30元/時(20-08)，全程以半小時計費', 2).text,
+    '約 60～80 元',
+  )
+  assert.equal(estimateFee('小型車計時20元;小型車計時2200元;', 3).text, '約 60 元')
+})
+
+test('停車費試算：有汽車的當日最高收費時不超過上限，機車的上限不算', () => {
+  const capped =
+    '計時：小型車20元/時，當日單次停車最高收費上限150元/日，隔日另計，大客車40元/時，當日單次停車最高收費上限300元/日'
+  assert.equal(estimateFee(capped, 3).text, '約 60 元')
+  assert.deepEqual(estimateFee(capped, 8), { low: 150, high: 150, text: '150 元（當日最高）' })
+  const range = '計時:汽車40元/時(08-20)，30元/時(20-08)，當日最高上限230元，全程以半小時計費'
+  assert.equal(estimateFee(range, 7).text, '約 210～230 元（當日最高 230 元）')
+  const motorCap = '計時：小型車80元/時，機車10元/時，當日單次停車最高收費上限20元/次，隔日另計'
+  assert.equal(estimateFee(motorCap, 3).text, '約 240 元')
+})
+
+test('停車費試算：只有計次、免費、抓不到價格', () => {
+  assert.equal(estimateFee('小型車計次100元;小型車月租1800元;', 3).text, '100 元（計次）')
+  assert.equal(estimateFee('小型車計次60元;小型車計次120元;', 2).text, '60～120 元（計次）')
+  // 大客車、機車的計次不算
+  assert.equal(estimateFee('計次：大型車100元/次。機車計次10元;', 2), null)
+  assert.equal(estimateFee('小型車免費;', 5).text, '免費')
+  assert.equal(estimateFee('小型車月租3000元;', 2), null)
+  assert.equal(estimateFee('', 2), null)
+  assert.equal(estimateFee('小型車計時60元;', 0), null)
+})
+
+test('停車費試算：限團體活動才開放的計次、重型機車的計次不算', () => {
+  for (const payment of [
+    '季票：4,500元。年票：15,000元。計次：30元/次(限團體租借本校場地時臨時使用)。',
+    '小型車： 計次 、限團體辦理活動日當日60元/次，隔日另計，6000元/季。',
+    '季票：6,000元/季。假日租用：100元/次(限長期租借本校球場團體租用)',
+    '機車計次30元;機車月租300元;身障機車月租150元;重型機車計次40元;',
+  ]) {
+    assert.equal(estimateFee(payment, 2), null, payment)
+  }
+  assert.equal(
+    estimateFee('小型車計次60元;小型車月租1800元;重型機車計次60元;', 2).text,
+    '60 元（計次）',
+  )
 })

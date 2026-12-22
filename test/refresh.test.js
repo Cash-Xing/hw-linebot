@@ -108,3 +108,16 @@ test('查詢失敗或太久時，附「再查一次」按鈕', () => {
   // 不知道位置時只回覆文字
   assert.equal(retryReply('請稍後再試', 'parking', {}), '請稍後再試')
 })
+
+test('停車費試算的時數：只有汽車停車場、而且是固定的值', () => {
+  const query = { latitude: 25.0478, longitude: 121.517, hours: 3 }
+  const action = refreshAction('parking', query, '估算停 3 小時的停車費')
+  assert.equal(action.data, 'action=parking&lat=25.047800&lng=121.517000&h=3')
+  assert.equal(parseRefresh(action.data).location.hours, 3)
+  // 其他查詢不帶時數
+  assert.equal(refreshAction('motor', query, '機車').data.includes('h='), false)
+  assert.equal(parseRefresh('action=motor&lat=25&lng=121&h=3').location.hours, undefined)
+  // 不在選項裡的時數忽略
+  assert.equal(parseRefresh('action=parking&lat=25&lng=121&h=100').location.hours, undefined)
+  assert.equal(parseRefresh('action=parking&lat=25&lng=121&h=2.5').location.hours, undefined)
+})
