@@ -7,7 +7,7 @@
     "dev": "nodemon index.js",
     "start": "node index.js",
     "richmenu:image": "node scripts/build-richmenu-image.js",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.js\"",
     "lint": "eslint . && prettier --check index.js commands templates utils test"
   },
   "keywords": [],

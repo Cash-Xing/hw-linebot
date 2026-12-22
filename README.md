@@ -212,7 +212,7 @@
 │   ├── icons.js             卡片小圖示的網址
 │   ├── loading.js           在聊天室顯示「載入中」動畫
 │   └── locationRequest.js   記錄「等待使用者傳位置」的查詢類型與上次查詢的位置
-├── test/                    單元測試（npm test）
+├── test/                    單元測試與查詢流程的測試（npm test）；helpers/ 是假資料來源等工具
 ├── .github/workflows/
 │   └── test.yml             GitHub Actions：push 時自動檢查格式與執行測試
 ├── richmenu/
@@ -234,7 +234,9 @@
   npm run lint       # ESLint 與 Prettier
   npm test           # 單元測試（Node 內建的 node:test，測試檔在 test/）
   ```
-- 測試只涵蓋純計算的部分（收費解析、停車費試算、站牌排列、營業時間、縣市判斷、按鈕資料檢查、一句話查詢、招呼語、路線名稱與問句解析、空位變化、分享網址、時間格式、公車位置推算、XML 解析、入口座標、快取、地名的候選地點、回覆期限、卡片樣板），不會連到 LINE、TDX 或開放資料，不需要金鑰。
+- 單元測試涵蓋純計算的部分（收費解析、停車費試算、站牌排列、營業時間、縣市判斷、按鈕資料檢查、一句話查詢、招呼語、路線名稱與問句解析、空位變化、分享網址、時間格式、公車位置推算、XML 解析、入口座標、快取、地名的候選地點、回覆期限、卡片樣板）。
+- 查詢流程的測試（`parkingFlow`、`parkingFailure`、`parkingDown`、`busFlow`、`busFailure`）跑完整的停車場、公車、路線查詢：用假的雙北開放資料（`test/helpers/fakeApis.js` 把 axios 換掉），檢查回覆的卡片順序、說明文字與按鈕，以及資料抓不到時的回覆。
+- 測試都不會連到 LINE、TDX 或開放資料，不需要金鑰。`npm test` 只跑 `test/` 裡的 `*.test.js`（`test/helpers/` 是測試用的工具）。
 - 每次 push 到 main 或開 pull request 時，GitHub Actions 會自動執行上面兩個指令（設定在 `.github/workflows/test.yml`），結果在 GitHub 倉庫的 Actions 頁面。
 - 換行請使用 LF，與倉庫中的檔案一致。若 Git 設定了 `core.autocrlf=true`，`git status` 可能把檔案顯示為已修改，但 `git diff` 不會有內容差異，可以忽略。
 
