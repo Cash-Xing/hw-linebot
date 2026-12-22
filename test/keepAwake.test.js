@@ -33,7 +33,7 @@ test('健康檢查回傳部署的版本', () => {
 })
 
 test('GET /health 回應 200，其他請求照樣交給原本的處理（LINE 的 webhook）', async () => {
-  // 和 linebot 內建的伺服器一樣：只處理 POST /，其他回 404
+  // 和 webhook 的伺服器（utils/webhook.js）一樣：只處理 POST /，其他回 404
   const webhook = []
   const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/') {

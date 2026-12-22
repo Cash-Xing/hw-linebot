@@ -24,8 +24,8 @@ export const healthStatus = (env = process.env) => ({
   uptime: Math.round(process.uptime()),
 })
 
-// linebot 內建的伺服器只處理 POST /（LINE 的 webhook），其他網址都回 404
-// 這裡在它前面加上 GET /health，其他請求照樣交給 linebot 處理
+// webhook 的伺服器（utils/webhook.js）只處理 POST /（LINE 的 webhook），其他網址都回 404
+// 這裡在它前面加上 GET /health，其他請求照樣交給原本的處理
 export const addHealthCheck = (server, env = process.env) => {
   const handlers = server.listeners('request')
   server.removeAllListeners('request')

@@ -1,18 +1,5 @@
 // 回覆訊息的共用處理
 
-// linebot 套件的 reply 在 LINE 回應錯誤時（例如回覆期限已過、卡片格式不對）不會拋出錯誤，
-// 只會把錯誤內容當成結果回傳，查詢就以為回覆成功了。這裡改成拋出錯誤：
-// 才記錄得到原因，也能改回覆一段文字（卡片格式不對時，回覆權杖還沒用掉）
-export const checkReply = (result) => {
-  if (result && typeof result.message === 'string') {
-    const details = (result.details ?? [])
-      .map((detail) => [detail.property, detail.message].filter(Boolean).join(' '))
-      .join('；')
-    throw new Error(`LINE 回覆失敗：${result.message}${details ? `（${details}）` : ''}`)
-  }
-  return result
-}
-
 // 事件發生的時間：LINE 在每個事件附上的 timestamp（毫秒）
 // Render 免費方案休眠後要約 1 分鐘才醒來，這段時間回覆期限也在算，所以不能等伺服器收到才開始算
 // 伺服器的時鐘比 LINE 慢時 timestamp 會比現在晚，這時改用現在的時間
@@ -24,9 +11,8 @@ export const eventTime = (event, now = Date.now()) => {
 // 晚了這麼久才收到事件時，寫一行紀錄（多半是伺服器剛從休眠醒來）
 const LATE_EVENT_MS = 10 * 1000
 
-// 收到事件時先記下事件發生的時間，並讓 reply 失敗時拋出錯誤
+// 收到事件時先記下事件發生的時間
 export const prepareEvent = (event) => {
-  const reply = event.reply
   const now = Date.now()
   event.eventAt = eventTime(event, now)
   if (now - event.eventAt >= LATE_EVENT_MS) {
@@ -34,7 +20,6 @@ export const prepareEvent = (event) => {
       `收到 ${Math.round((now - event.eventAt) / 1000)} 秒前的事件（伺服器可能剛從休眠醒來）`,
     )
   }
-  event.reply = (message) => reply(message).then(checkReply)
   return event
 }
 

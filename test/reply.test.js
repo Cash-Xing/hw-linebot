@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkReply, eventTime, prepareEvent, withDeadline } from '../utils/reply.js'
+import { eventTime, prepareEvent, withDeadline } from '../utils/reply.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -16,24 +16,6 @@ const fakeEvent = (response = {}) => {
     },
   }
 }
-
-test('LINE 回應錯誤時拋出錯誤，並附上原因', () => {
-  assert.deepEqual(checkReply({}), {})
-  assert.throws(() => checkReply({ message: 'Invalid reply token' }), /Invalid reply token/)
-  assert.throws(
-    () =>
-      checkReply({
-        message: 'The request body has 1 error(s)',
-        details: [{ message: 'must be specified', property: 'messages[0].text' }],
-      }),
-    /messages\[0\]\.text must be specified/,
-  )
-})
-
-test('prepareEvent：reply 失敗時拋出錯誤', async () => {
-  const event = prepareEvent(fakeEvent({ message: 'Invalid reply token' }))
-  await assert.rejects(event.reply('hi'), /Invalid reply token/)
-})
 
 test('事件的時間用 LINE 的 timestamp（伺服器休眠醒來前的時間也算進去）', () => {
   const now = 1_800_000_000_000
