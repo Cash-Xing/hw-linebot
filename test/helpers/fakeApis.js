@@ -1,34 +1,63 @@
 // 查詢流程測試用的工具：假的資料來源、假的 LINE 事件，以及雙北開放資料格式的假資料
-// 不會連到真的網站：所有資料都經過 axios 抓（utils/http.js 與 utils/tdx.js），測試時把 axios.get 換掉
+// 不會連到真的網站：所有資料都經過 axios 抓（utils/http.js 與 utils/tdx.js），測試時把 axios.get、axios.post 換掉
 import { mock } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import axios from 'axios'
 import proj4 from 'proj4'
 
-// 測試一律當作沒有 TDX 金鑰：只用雙北的開放資料，不會呼叫 TDX
+// 測試預設當作沒有 TDX 金鑰：只用雙北的開放資料，不會呼叫 TDX（要測 TDX 時用 useTdx）
 delete process.env.TDX_CLIENT_ID
 delete process.env.TDX_CLIENT_SECRET
 
-// 攔截 axios.get：網址包含 handlers 的某個 key 時，用對應的函式產生回應（options 是 axios 的選項）
-// 函式丟出錯誤就是抓取失敗；沒有準備的網址也當作失敗。回傳抓過的網址，可以檢查抓了哪些資料
+// 攔截 axios.get 與 axios.post：網址包含 handlers 的某個 key 時，用對應的函式產生回應
+// （get 傳入 axios 的選項，post 傳入送出的內容）。函式丟出錯誤就是抓取失敗；沒有準備的網址也當作失敗
+// 回傳抓過的網址，可以檢查抓了哪些資料
 // 要在 import 查詢流程（commands/*.js）之前呼叫：那些檔案一載入就會開始預先抓資料
 export const fakeApis = (handlers) => {
   const requests = []
-  mock.method(axios, 'get', async (url, options = {}) => {
+  const respond = async (url, input) => {
     requests.push(url)
     const key = Object.keys(handlers).find((part) => url.includes(part))
     if (!key) throw new Error(`測試沒有準備這個網址的資料：${url}`)
-    return { data: await handlers[key](options) }
-  })
-  mock.method(axios, 'post', async (url) => {
-    throw new Error(`測試不應該連到 ${url}`)
-  })
+    return { data: await handlers[key](input) }
+  }
+  mock.method(axios, 'get', (url, options = {}) => respond(url, options))
+  mock.method(axios, 'post', (url, body) => respond(url, body))
   return requests
 }
 
 // 連不上的錯誤（沒有 response，和真的連線逾時一樣）
 export const offline = () => {
   throw new Error('連線逾時（測試）')
+}
+
+// 伺服器回應錯誤（例如 403），和 axios 的錯誤一樣有 response.status
+export const httpError = (status) => {
+  const error = new Error(`Request failed with status code ${status}`)
+  error.response = { status, headers: {} }
+  return error
+}
+
+// ---- TDX ----
+// 設定假的金鑰，回傳要加進 fakeApis 的權杖回應；TDX 的資料用 TDX 的網址路徑（例如 /CarPark/City/Taichung）準備
+export const useTdx = () => {
+  process.env.TDX_CLIENT_ID = 'test-id'
+  process.env.TDX_CLIENT_SECRET = 'test-secret'
+  return { 'openid-connect/token': () => ({ access_token: 'test-token', expires_in: 86400 }) }
+}
+
+// TDX 的查詢條件裡引號中的 ID，例如 StopUID eq 'A' or StopUID eq 'B' → ['A', 'B']
+export const quotedIds = (options) => {
+  return [...(options.params?.$filter ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1])
+}
+
+// TDX 每分鐘只能呼叫 5 次（utils/tdx.js 會排隊），每個測試開始前讓時間往後跳一分多鐘，名額就會空出來
+// 只改 Date.now()，時間仍照常流逝；快取也會跟著過期（站牌、停車場資料快取一天，不受影響）
+const realNow = Date.now
+let skew = 0
+export const skipMinute = () => {
+  if (skew === 0) mock.method(Date, 'now', () => realNow.call(Date) + skew)
+  skew += 61 * 1000
 }
 
 // 新北市的 API 是分頁的：第 0 頁回傳資料，之後回傳空陣列
@@ -61,11 +90,11 @@ export const toTwd97 = ({ lat, lng }) => {
   return { TW97X: x.toFixed(3), TW97Y: y.toFixed(3) }
 }
 
-// 從查詢位置往北（north）、往東（east）移動幾公尺的座標
+// 從查詢位置（from，預設是臺北車站附近）往北（north）、往東（east）移動幾公尺的座標
 export const CENTER = { latitude: 25.0478, longitude: 121.517 }
-export const offset = (north, east = 0) => {
-  const lat = CENTER.latitude + north / 111320
-  const lng = CENTER.longitude + east / (111320 * Math.cos((CENTER.latitude * Math.PI) / 180))
+export const offset = (north, east = 0, from = CENTER) => {
+  const lat = from.latitude + north / 111320
+  const lng = from.longitude + east / (111320 * Math.cos((from.latitude * Math.PI) / 180))
   return { lat, lng }
 }
 

@@ -236,8 +236,9 @@
   ```
 - 單元測試涵蓋純計算的部分（收費解析、停車費試算、站牌排列、營業時間、縣市判斷、按鈕資料檢查、一句話查詢、招呼語、路線名稱與問句解析、空位變化、分享網址、時間格式、公車位置推算、XML 解析、入口座標、快取、地名的候選地點、回覆期限、卡片樣板）。
 - 查詢流程的測試（`parkingFlow`、`parkingFailure`、`parkingDown`、`busFlow`、`busFailure`）跑完整的停車場、公車、路線查詢：用假的雙北開放資料（`test/helpers/fakeApis.js` 把 axios 換掉），檢查回覆的卡片順序、說明文字與按鈕，以及資料抓不到時的回覆。
-- 測試都不會連到 LINE、TDX 或開放資料，不需要金鑰。`npm test` 只跑 `test/` 裡的 `*.test.js`（`test/helpers/` 是測試用的工具）。
-- 每次 push 到 main 或開 pull request 時，GitHub Actions 會自動執行上面兩個指令（設定在 `.github/workflows/test.yml`），結果在 GitHub 倉庫的 Actions 頁面。
+- TDX 的查詢流程（`parkingTdx`、`busTdx`）用假的金鑰與假的 TDX 回應：雙北以外的停車場、公車、路邊停車格、公路客運併進同一張卡片、雙北的開放資料抓不到時改查 TDX，以及額度用完（403）的回覆。TDX 每分鐘只能呼叫 5 次，測試會讓時間往後跳，不用真的等。
+- 測試都不會連到 LINE、TDX 或開放資料，不需要真的金鑰。`npm test` 只跑 `test/` 裡的 `*.test.js`（`test/helpers/` 是測試用的工具）。
+- 每次 push 到 main 或開 pull request 時，GitHub Actions 會自動執行上面兩個指令（設定在 `.github/workflows/test.yml`），結果在 GitHub 倉庫的 Actions 頁面。一個測試都沒有跑到時（例如測試指令或測試檔的位置改壞了）也算失敗。
 - 換行請使用 LF，與倉庫中的檔案一致。若 Git 設定了 `core.autocrlf=true`，`git status` 可能把檔案顯示為已修改，但 `git diff` 不會有內容差異，可以忽略。
 
 ## 注意事項

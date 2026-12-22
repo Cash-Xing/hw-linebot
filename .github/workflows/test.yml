@@ -1,5 +1,5 @@
 # 每次 push 到 main、或開 pull request 時，自動檢查程式碼格式並執行測試
-# 測試只用到純計算的部分，不會連到 LINE、TDX 或開放資料，不需要任何金鑰
+# 測試不會連到 LINE、TDX 或開放資料（查詢流程的測試用假的資料來源），不需要任何金鑰
 name: 測試
 
 on:
@@ -23,4 +23,15 @@ jobs:
       - name: 檢查格式（ESLint、Prettier）
         run: npm run lint
       - name: 執行測試
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-output.txt
+          # node --test 一個測試檔都沒找到時也算成功（0 個測試），確認真的有測試通過
+          # 摘要的開頭是「ℹ」（spec 格式）或「#」（tap 格式），兩種都接受
+          passed=$(grep -oE '^(ℹ|#) pass [0-9]+' test-output.txt | grep -oE '[0-9]+$' | tail -1)
+          if [ "${passed:-0}" -eq 0 ]; then
+            echo "::error::沒有執行到任何測試，測試指令或測試檔的位置可能改壞了"
+            exit 1
+          fi
+          echo "通過 ${passed} 個測試"
