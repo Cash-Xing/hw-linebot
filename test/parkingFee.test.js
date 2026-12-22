@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { estimateFee, hourlyPrice, summarizeFee, summarizeMotorFee } from '../utils/parkingFee.js'
+import {
+  estimateFee,
+  hourlyMidPrice,
+  hourlyPrice,
+  summarizeFee,
+  summarizeMotorFee,
+} from '../utils/parkingFee.js'
 
 test('抓出汽車每小時的價格', () => {
   assert.deepEqual(summarizeFee('小型車計時30元'), { label: '計時', text: '30 元/時' })
@@ -131,4 +137,13 @@ test('停車費試算：限團體活動才開放的計次、重型機車的計�
     estimateFee('小型車計次60元;小型車月租1800元;重型機車計次60元;', 2).text,
     '60 元（計次）',
   )
+})
+
+test('「最便宜」用每小時價格的中間值，避免只有夜間便宜的排到前面', () => {
+  const night = '小型車：計時 30元/時(09-18)，10元/時(18-09)，全程以半小時計'
+  assert.equal(hourlyPrice(night), 10)
+  assert.equal(hourlyMidPrice(night), 20)
+  assert.equal(hourlyMidPrice('小型車計時60元;'), 60)
+  assert.equal(hourlyMidPrice('小型車月租3000元;'), null)
+  assert.equal(hourlyMidPrice(''), null)
 })

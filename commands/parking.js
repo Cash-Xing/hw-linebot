@@ -5,7 +5,7 @@ import { cached } from '../utils/cached.js'
 import { getData, REALTIME_TIMEOUT_MS, STATIC_TIMEOUT_MS } from '../utils/http.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
-import { estimateFee, hourlyPrice } from '../utils/parkingFee.js'
+import { estimateFee, hourlyMidPrice } from '../utils/parkingFee.js'
 import { spacesTrend } from '../utils/spacesTrend.js'
 import { openState } from '../utils/serviceTime.js'
 import { PARKING_HOURS, quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
@@ -407,7 +407,7 @@ const summary = (places) => {
     .join('、')
 }
 
-// 排序方式：預設休息中、已滿的排最後，其餘照距離；cheap 照每小時價格（抓不到價格的排後面，
+// 排序方式：預設休息中、已滿的排最後，其餘照距離；cheap 照每小時價格的中間值（抓不到價格的排後面，
 // 有估算停車費時照停 hours 小時的估計價格）；
 // available 只留確定有空位、而且不在休息時間的
 // 估算停車費預設停幾小時，以及結果前面的說明
@@ -415,7 +415,7 @@ const DEFAULT_HOURS = 2
 const ESTIMATE_NOTE =
   '停車費是依收費說明估算的：分時段、平假日價格不同時是一個範圍，未滿 1 小時等計費規則沒有算進去，實際以現場公告為準'
 const SORT_NOTES = {
-  cheap: '依每小時價格由低到高排列（抓不到價格的排在後面）',
+  cheap: '依每小時價格由低到高排列（分時段計費的取中間值，抓不到價格的排在後面）',
   available: '只列出目前確定有空位、不在休息時間的停車場',
 }
 const pickPlaces = (places, sort, hours = null) => {
@@ -426,7 +426,7 @@ const pickPlaces = (places, sort, hours = null) => {
   }
   if (sort === 'cheap') {
     const price = (place) => {
-      if (!hours) return hourlyPrice(place.payment) ?? Infinity
+      if (!hours) return hourlyMidPrice(place.payment) ?? Infinity
       // 估計是一個範圍時（例如夜間便宜很多）取中間值，避免只有夜間便宜的排到前面
       const estimate = estimateFee(place.payment, hours)
       return estimate ? (estimate.low + estimate.high) / 2 : Infinity

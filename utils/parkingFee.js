@@ -65,10 +65,19 @@ const cleanFee = (payment) => {
   )
 }
 
-// 汽車每小時最低的價格，給「最便宜」排序用；抓不到時回傳 null
+// 汽車每小時最低的價格；抓不到時回傳 null
 export const hourlyPrice = (payment) => {
   if (!payment) return null
   return hourlyPrices(cleanFee(payment))[0] ?? null
+}
+
+// 汽車每小時價格的中間值，給「最便宜」排序用；抓不到時回傳 null
+// 分時段計費時最低價常常是夜間價格（例如「10～60 元/時」），只看最低價會讓白天很貴的排到前面
+export const hourlyMidPrice = (payment) => {
+  if (!payment) return null
+  const prices = hourlyPrices(cleanFee(payment))
+  if (prices.length === 0) return null
+  return (prices[0] + prices[prices.length - 1]) / 2
 }
 
 // 回傳 { label, text }：抓得到每小時價格時是「計時 30 元/時」，否則是縮短的收費說明

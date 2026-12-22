@@ -28,22 +28,36 @@ export const lastLocation = (userId) => {
   return saved && Date.now() - saved.time < LAST_LOCATION_MS ? saved.location : null
 }
 
+// 汽車、機車停車場可以直接切換：圖文選單只有「查詢附近汽車停車場」，騎機車的人從這裡改查機車停車場
+// 按了會送出對應的查詢指令，再請使用者傳位置
+const SWITCH_KINDS = {
+  parking: { label: '改查機車停車場', text: '查詢附近機車停車場' },
+  motor: { label: '改查汽車停車場', text: '查詢附近汽車停車場' },
+}
+
+// 請使用者傳位置時的快速回覆：傳送位置、用上次的位置（24 小時內查過）、汽機車切換
+export const locationItems = (kind, location, extra = {}) => {
+  const items = [{ type: 'action', action: { type: 'location', label: '傳送位置' } }]
+  // 24 小時內查過的話，多一個按鈕直接用上次的位置查詢，不用再開地圖
+  if (location) {
+    items.push({
+      type: 'action',
+      action: {
+        ...refreshAction(kind, { ...location, ...extra }, '用上次的位置查詢'),
+        label: '用上次的位置',
+      },
+    })
+  }
+  const other = SWITCH_KINDS[kind]
+  if (other) items.push({ type: 'action', action: { type: 'message', ...other } })
+  return items
+}
+
 // 請使用者傳送位置
 export const askLocation = async (event, kind, text, extra = {}) => {
   try {
     expectLocation(event.source.userId, kind, extra)
-    const items = [{ type: 'action', action: { type: 'location', label: '傳送位置' } }]
-    // 24 小時內查過的話，多一個按鈕直接用上次的位置查詢，不用再開地圖
-    const location = lastLocation(event.source.userId)
-    if (location) {
-      items.push({
-        type: 'action',
-        action: {
-          ...refreshAction(kind, { ...location, ...extra }, '用上次的位置查詢'),
-          label: '用上次的位置',
-        },
-      })
-    }
+    const items = locationItems(kind, lastLocation(event.source.userId), extra)
     await event.reply({ type: 'text', text, quickReply: { items } })
   } catch (error) {
     console.error(error)
