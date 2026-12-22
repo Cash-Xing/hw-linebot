@@ -108,7 +108,7 @@
 
 ### 環境需求
 
-- Node.js 18 以上（開發時使用 Node.js v24）
+- Node.js 24：版本寫在 `.node-version`，Render 部署與 GitHub Actions 都照這個檔案（nvm 這類版本管理工具也會讀它，在專案資料夾裡自動切換）
 - 已在 LINE Developers 建立 Messaging API 頻道
 
 ### 步驟
@@ -223,7 +223,8 @@
 │   ├── build-richmenu-image.js  產生圖文選單圖片與卡片小圖示
 │   └── setup-richmenu.js    建立並設定圖文選單
 ├── eslint.config.js         ESLint 設定
-└── .prettierrc              Prettier 格式設定
+├── .prettierrc              Prettier 格式設定
+└── .node-version            Node.js 版本（Render、GitHub Actions 與本機共用）
 ```
 
 ## 開發
