@@ -28,10 +28,10 @@ const KEYWORDS = [
   ['站牌', 'bus'],
 ]
 
-// 地名前後常見的贅字，例如「你好」「查詢」「附近的」「在哪」
+// 地名前後常見的贅字，例如「你好」「查詢」「我想去」「附近的」「在哪」
 const PREFIX =
-  /^((你好|您好|哈囉|嗨|hi|hello)[\s,，!！~～]*|請問|請|我在|我要|我想|幫我|查詢|查|找|搜尋)+/i
-const SUFFIX = /(附近|周邊|周圍|旁邊)?(的)?(有哪些|在哪裡?|呢|嗎)?[?？!！。\s]*$/
+  /^((你好|您好|哈囉|嗨|hi|hello|謝謝|感謝)[\s,，!！~～]*|請問|請|我在|我要|我想|幫我|查詢|查|找|搜尋|去|到)+/i
+const SUFFIX = /(附近|周邊|周圍|旁邊)?(的)?(有哪些|在哪(裡|邊)?|呢|嗎)*[?？!！。\s]*$/
 // 關鍵字前面的問句，例如「哪裡可以停車」「板橋車站有什麼公車」「板橋車站搭公車」「台北車站要找停車位」
 const BEFORE_KEYWORD =
   /(附近|周邊|周圍|旁邊)?(的)?(哪裡|哪邊|哪)?(有沒有|有什麼|有哪些|有)?(可以|能|要|想)?(找|停|搭|坐|等)?(的)?(汽車|哪些)?$/
@@ -86,6 +86,26 @@ export const parseQuickQuery = (input) => {
     return { kind, place: NOT_PLACE.test(place) ? '' : place, ...(sort ? { sort } : {}) }
   }
   return null
+}
+
+// 請使用者傳位置之後打的地名：拿掉「我在」「在哪」這類贅字，例如「中山站在哪」查中山站
+// 整句都是贅字時（例如「在哪」）照原本的文字查
+export const cleanPlace = (input) => {
+  const text = (input ?? '').trim()
+  return tidy(text) || text
+}
+
+// 沒有查詢關鍵字的文字，猜猜看是不是地名，例如「台北101」「西門町」「我在台北車站」
+// 像聊天的句子（問句、語助詞、沒有中文字、太短或太長、開頭是「我」「你」）回傳 null
+// 猜錯的代價不大：只是多問一句「要查○○附近的什麼？」，所以不用列出所有聊天用語
+const CHAT =
+  /什麼|甚麼|怎麼|為什麼|如何|好吃|好玩|天氣|嗎|呢|啦|啊|哈哈|呵|嘿|嗯|欸|唉|喔|哦|耶|笑|讚|好的|好吧|好喔|收到|了解|知道|可以|不用|不要|沒事|算了|取消|測試|無聊|厲害|機器人/
+const MAX_PLACE = 20
+export const guessPlace = (input) => {
+  const text = tidy(input ?? '')
+  if (text.length < 2 || text.length > MAX_PLACE) return null
+  if (!/\p{Script=Han}/u.test(text) || CHAT.test(text) || NOT_PLACE.test(text)) return null
+  return text
 }
 
 // 打招呼、道謝、道別：整句都是招呼語才算（「你好 台北101 停車場」仍然是查詢）

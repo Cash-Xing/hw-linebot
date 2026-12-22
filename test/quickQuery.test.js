@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { greetingOf, isHelpRequest, parseQuickQuery } from '../utils/quickQuery.js'
+import {
+  cleanPlace,
+  greetingOf,
+  guessPlace,
+  isHelpRequest,
+  parseQuickQuery,
+} from '../utils/quickQuery.js'
 
 test('一句話查詢：地名在前或在後都可以', () => {
   assert.deepEqual(parseQuickQuery('台北101 停車場'), { kind: 'parking', place: '台北101' })
@@ -161,4 +167,49 @@ test('不是單純的招呼語：仍然照原本的方式處理', () => {
   ]) {
     assert.equal(greetingOf(text), null, text)
   }
+})
+
+test('只打地名：猜出地名，拿掉前後的贅字', () => {
+  const cases = {
+    台北101: '台北101',
+    西門町: '西門町',
+    哈密街: '哈密街',
+    '新光三越 信義店': '新光三越 信義店',
+    我在台北車站: '台北車站',
+    '台北101在哪裡呢？': '台北101',
+    我想去淡水老街: '淡水老街',
+    '謝謝 台北101': '台北101',
+  }
+  for (const [text, place] of Object.entries(cases)) assert.equal(guessPlace(text), place, text)
+})
+
+test('像聊天的句子不當成地名', () => {
+  for (const text of [
+    '附近有什麼好吃的',
+    '今天天氣好嗎',
+    '哈哈',
+    '好',
+    '好吧',
+    'ok',
+    '測試',
+    '你是誰',
+    '我家',
+    '去哪裡',
+    '到底',
+    '12345',
+    '😀',
+    '',
+    '這是一段很長很長很長很長很長很長很長的文字不像地名',
+  ]) {
+    assert.equal(guessPlace(text), null, text)
+  }
+})
+
+test('請使用者傳位置之後打的地名：先拿掉贅字', () => {
+  assert.equal(cleanPlace('中山站在哪'), '中山站')
+  assert.equal(cleanPlace('我在台北車站'), '台北車站')
+  assert.equal(cleanPlace('請問板橋車站'), '板橋車站')
+  assert.equal(cleanPlace(' 台北101 '), '台北101')
+  // 整句都是贅字時照原本的文字查
+  assert.equal(cleanPlace('在哪'), '在哪')
 })

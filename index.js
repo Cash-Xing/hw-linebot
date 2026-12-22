@@ -26,8 +26,15 @@ import { addHealthCheck, keepAwake, keepAwakeUrl } from './utils/keepAwake.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
-import { greetingOf, isHelpRequest, parseQuickQuery } from './utils/quickQuery.js'
+import {
+  cleanPlace,
+  greetingOf,
+  guessPlace,
+  isHelpRequest,
+  parseQuickQuery,
+} from './utils/quickQuery.js'
 import templateGreeting from './templates/greeting.js'
+import { templatePlaceChoice, templateUnknown } from './templates/fallback.js'
 import templateHelp from './templates/help.js'
 import { parseRouteQuery } from './utils/routeQuery.js'
 
@@ -240,10 +247,21 @@ bot.on('message', (event) => {
         prefetch[quick.kind]()
         return
       }
-      // 輸入查詢指令後打的字當作地名；沒有在等待傳位置時不理會
+      // 輸入查詢指令後打的字當作地名（先拿掉「我在」「在哪」這類贅字）
       const request = peekLocationRequest(event.source.userId)
       if (request) {
-        searchPlace(event, request.kind, text, { route: request.route, sort: request.sort })
+        searchPlace(event, request.kind, cleanPlace(text), {
+          route: request.route,
+          sort: request.sort,
+        })
+        return
+      }
+      // 看不懂的文字：一對一聊天時，像地名的就問要查什麼，其他的回覆能查什麼；群組裡不插話
+      if (event.source.type === 'user') {
+        const place = guessPlace(text)
+        event
+          .reply(place ? templatePlaceChoice(place) : templateUnknown())
+          .catch((error) => console.error(error))
       }
     }
   } else if (event.message.type === 'location') {
