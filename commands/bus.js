@@ -1098,15 +1098,19 @@ export default async (event, query = event.message) => {
       Promise.all(
         neededAreas.map(async (area) => {
           const ids = stopsOf((s) => s.area === area).map((s) => s.id)
+          const name = area === 'InterCity' ? '公路客運' : cityName(area)
+          // 先排到站時間、再排路線清單：TDX 名額不夠時（例如伺服器剛啟動，還沒有快取），少抓的是路線清單
+          // 路線清單只用來顯示「往 ○○」，抓不到時仍然顯示到站時間（到站資料本身就有路線名稱）
+          // 指定路線時，到站時間前面已經抓好了
+          const eta = routeName ? null : loadTdxEta(area, ids)
+          const routes = loadTdxRoutes(area).catch((error) => {
+            console.error(`${name}路線資料抓取失敗，不顯示往哪裡`, error.message)
+            return new Map()
+          })
           try {
-            // 指定路線時，到站時間前面已經抓好了
-            const [routes] = await Promise.all([
-              loadTdxRoutes(area),
-              routeName ? null : loadTdxEta(area, ids),
-            ])
-            return [area, routes]
+            await eta
+            return [area, await routes]
           } catch (error) {
-            const name = area === 'InterCity' ? '公路客運' : cityName(area)
             console.error(`${name}公車到站資料抓取失敗`, error.message)
             return [area, null]
           }

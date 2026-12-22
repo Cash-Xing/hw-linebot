@@ -184,6 +184,32 @@ const run = async (command, query) => {
 }
 const tdxCalls = (path) => requests.filter((url) => url.includes(path)).length
 
+// 在朝馬旁邊查（離臺中車站 1 公里以上）
+const ATCHAOMA = (() => {
+  const at = near(0, 1150)
+  return { ...TAICHUNG, latitude: at.lat, longitude: at.lng }
+})()
+
+// 放在最前面：伺服器剛啟動，什麼都還沒快取
+// 要抓 6 次（市區公車與公路客運的站牌、到站時間、路線清單），超過每分鐘 5 次，最後一次（公路客運的路線清單）會略過
+test('伺服器剛啟動、TDX 名額不夠時：公路客運的班次照樣顯示，只是少了往哪裡', async () => {
+  const reply = await run(commandBus, ATCHAOMA)
+  assert.deepEqual(cardNames(reply, ['臺中車站', '朝馬']), ['朝馬'])
+  const text = allText(cardsOf(reply)[0])
+  assert.match(text, /160[\s\S]*往 豐原[\s\S]*3 分[\s\S]*1619[\s\S]*10 分/)
+  assert.doesNotMatch(text, /往 臺北/)
+})
+
+test('公路客運的站牌和市區公車同名又很近：併進同一張卡片', async () => {
+  const reply = await run(commandBus, ATCHAOMA)
+  assert.deepEqual(cardNames(reply, ['臺中車站', '朝馬']), ['朝馬'])
+  // 這次抓得到路線清單，有往哪裡
+  assert.match(
+    allText(cardsOf(reply)[0]),
+    /160[\s\S]*往 豐原[\s\S]*3 分[\s\S]*1619[\s\S]*往 臺北[\s\S]*10 分/,
+  )
+})
+
 test('臺中市：查 TDX 的站牌與到站時間，同一站的站位併成一張卡片', async () => {
   const reply = await run(commandBus, TAICHUNG)
   assert.deepEqual(cardNames(reply, ['臺中車站', '第一廣場', '朝馬']), [
@@ -203,14 +229,6 @@ test('臺中市：查 TDX 的站牌與到站時間，同一站的站位併成一
   assert.match(allText(square), /35[\s\S]*往 干城[\s\S]*末班已過/)
   assert.ok(allText(station).includes(TDX_CREDIT))
   assert.match(reply.altText, /^附近公車：臺中車站：300 5 分；臺中車站：300 2 分、35 7 分；/)
-})
-
-test('公路客運的站牌和市區公車同名又很近：併進同一張卡片', async () => {
-  // 在朝馬旁邊查（離臺中車站 1 公里以上）
-  const at = near(0, 1150)
-  const reply = await run(commandBus, { ...TAICHUNG, latitude: at.lat, longitude: at.lng })
-  assert.deepEqual(cardNames(reply, ['臺中車站', '朝馬']), ['朝馬'])
-  assert.match(allText(cardsOf(reply)[0]), /160[\s\S]*往 豐原[\s\S]*3 分[\s\S]*1619[\s\S]*往 臺北/)
 })
 
 test('臺中市指定路線：只列出經過的站牌，是市區公車就不查公路客運', async () => {
