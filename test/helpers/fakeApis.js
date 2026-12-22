@@ -80,7 +80,7 @@ export const taipeiXml = (parks) => {
 // 臺北市公車的資料：gzip 壓縮的 JSON，資料放在 BusInfo
 export const taipeiGzip = (rows) => gzipSync(Buffer.from(JSON.stringify({ BusInfo: rows })))
 
-// 停車場的座標是 TWD97 平面座標（和 commands/parking.js 同樣的定義）
+// 停車場的座標是 TWD97 平面座標（和 sources/parkingOpenData.js 同樣的定義）
 proj4.defs(
   'EPSG:3826',
   '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs',

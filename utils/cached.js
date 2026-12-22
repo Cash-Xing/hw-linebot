@@ -1,3 +1,6 @@
+// 兩種快取：cached 快取「一份資料的抓取結果」（例如整個城市的停車場）；
+// createCache 是依 key 存很多份的快取（例如 TDX 每個格子的站牌、每個站位的到站時間）
+
 // 快取「抓取的結果」：同時來的查詢共用同一次抓取；過期（ttl）後重新抓
 // options：
 // - background：已經有資料時，過期後先回傳舊資料、在背景重新抓，查詢不用等
@@ -67,5 +70,21 @@ export const cached = (load, ttl, options = {}) => {
     if (pending) return orFallback(pending)
     if (recentlyFailed) return orFallback(Promise.reject(failure.error))
     return orFallback(refresh())
+  }
+}
+
+// 簡單的快取：key → { value, at }；超過上限時刪掉最早存的
+export const createCache = (ttl, limit = 500) => {
+  const entries = new Map()
+  return {
+    get: (key) => {
+      const entry = entries.get(key)
+      return entry && Date.now() - entry.at < ttl ? entry.value : undefined
+    },
+    set: (key, value) => {
+      entries.delete(key)
+      entries.set(key, { value, at: Date.now() })
+      if (entries.size > limit) entries.delete(entries.keys().next().value)
+    },
   }
 }

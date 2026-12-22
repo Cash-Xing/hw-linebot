@@ -1,143 +1,12 @@
-import { distance } from '../utils/distance.js'
+// 附近路邊停車格：交通部 TDX 的路邊停車路段（資料的抓法見 sources/parkingTdx.js）
 import { altText, formatDistance } from '../utils/format.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
-import {
-  anyOfFilter,
-  boundsFilter,
-  cellBounds,
-  cityName,
-  createCache,
-  hasTdxKey,
-  tdxGet,
-  tdxUnavailableText,
-} from '../utils/tdx.js'
+import { cityName, tdxUnavailableText } from '../utils/tdx.js'
+import { hasStreetData, loadStreetSegments } from '../sources/parkingTdx.js'
 
-// 路邊停車格：交通部 TDX 的路邊停車路段（每次查詢約 2 次呼叫：附近路段、這些路段的剩餘車位）
-// 只有使用者按「路邊停車格」時才查，雙北也用 TDX 的資料
 const NEARBY_KM = 1
 const SHOW_SEGMENTS = 5
-// 只查最近的這幾段路的剩餘車位
-const SPACES_LIMIT = 20
-const SEGMENTS_CACHE_MS = 24 * 60 * 60 * 1000
-const SPACES_CACHE_MS = 60 * 1000
-
-// TDX 有路邊停車路段資料的縣市；其中有即時剩餘車位的縣市
-const SEGMENT_CITIES = [
-  'Taipei',
-  'NewTaipei',
-  'Taoyuan',
-  'Taichung',
-  'Tainan',
-  'Kaohsiung',
-  'HsinchuCounty',
-  'ChanghuaCounty',
-  'PingtungCounty',
-  'HualienCounty',
-  'PenghuCounty',
-]
-const SPACES_CITIES = [
-  'Taipei',
-  'NewTaipei',
-  'Taoyuan',
-  'Taichung',
-  'Tainan',
-  'Kaohsiung',
-  'ChanghuaCounty',
-  'PingtungCounty',
-  'HualienCounty',
-]
-
-export const hasStreetData = (city) => hasTdxKey() && SEGMENT_CITIES.includes(city)
-
-const segmentsCache = createCache(SEGMENTS_CACHE_MS)
-const spacesCache = createCache(SPACES_CACHE_MS, 5000)
-
-const loadSegments = async (city, location) => {
-  const bounds = cellBounds(location, NEARBY_KM)
-  const key = `${city}:${bounds.key}`
-  const saved = segmentsCache.get(key)
-  if (saved) return saved
-
-  const data = await tdxGet(
-    `/v1/Parking/OnStreet/ParkingSegment/City/${city}`,
-    {
-      $filter: boundsFilter('ParkingSegmentPosition', bounds),
-      $select:
-        'ParkingSegmentID,ParkingSegmentName,RoadSection,ParkingSegmentPosition,FareDescription,HasChargingPoint',
-    },
-    { priority: 'extra' },
-  )
-  const segments = (data.ParkingSegments ?? [])
-    .filter((value) => value.ParkingSegmentPosition?.PositionLat && value.ParkingSegmentName?.Zh_tw)
-    .map((value) => {
-      const { Start: start, End: end } = value.RoadSection ?? {}
-      return {
-        id: value.ParkingSegmentID,
-        name: value.ParkingSegmentName.Zh_tw,
-        // 路段的起訖，例如「民族路～康樂街」
-        address: start && end ? `${start}～${end}` : (start ?? end ?? ''),
-        payment: value.FareDescription ?? '',
-        total: null,
-        hours: '',
-        charging: value.HasChargingPoint === 1,
-        lat: value.ParkingSegmentPosition.PositionLat,
-        lng: value.ParkingSegmentPosition.PositionLon,
-        source: 'tdx',
-      }
-    })
-  segmentsCache.set(key, segments)
-  return segments
-}
-
-// 補上汽車位（SpaceType 1）的剩餘車位；-1 代表未知或非營業時段
-const addSpaces = async (city, segments) => {
-  if (!SPACES_CITIES.includes(city)) return segments
-  const missing = segments.filter((segment) => spacesCache.get(segment.id) === undefined)
-  if (missing.length > 0) {
-    const data = await tdxGet(
-      `/v1/Parking/OnStreet/ParkingSegmentAvailability/City/${city}`,
-      {
-        $filter: anyOfFilter(
-          'ParkingSegmentID',
-          missing.map((segment) => segment.id),
-        ),
-        $select: 'ParkingSegmentID,Availabilities',
-      },
-      { priority: 'extra' },
-    )
-    const at = Date.now()
-    const byId = new Map(
-      (data.CurbParkingSegmentAvailabilities ?? []).map((value) => [value.ParkingSegmentID, value]),
-    )
-    for (const segment of missing) {
-      const spaces = byId.get(segment.id)?.Availabilities
-      const car = spaces?.find((space) => space.SpaceType === 1)
-      spacesCache.set(
-        segment.id,
-        spaces
-          ? {
-              at,
-              // 有資料但沒有汽車位，是機車或其他車種專用的路段
-              total: car?.NumberOfSpaces ?? 0,
-              available: car && car.AvailableSpaces >= 0 ? car.AvailableSpaces : null,
-            }
-          : { at: null },
-      )
-    }
-  }
-  return segments.map((segment) => {
-    const spaces = spacesCache.get(segment.id)
-    if (!spaces?.at) return segment
-    return {
-      ...segment,
-      total: spaces.total,
-      available: spaces.available,
-      spacesAt: spaces.at,
-      noCar: spaces.total === 0,
-    }
-  })
-}
 
 const isFull = (segment) => segment.available !== null && Number(segment.available) === 0
 
@@ -170,7 +39,7 @@ const backItems = (query) => [
 // query 是 { latitude, longitude, city }
 export default async (event, query) => {
   try {
-    const { latitude, longitude, city } = query
+    const { city } = query
     if (!hasStreetData(city)) {
       await event.reply(
         city
@@ -180,23 +49,8 @@ export default async (event, query) => {
       return
     }
 
-    const nearby = (await loadSegments(city, query))
-      .map((segment) => ({
-        ...segment,
-        available: null,
-        spacesAt: null,
-        distance: distance(segment.lat, segment.lng, latitude, longitude, 'K'),
-      }))
-      .filter((segment) => segment.distance <= NEARBY_KM)
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, SPACES_LIMIT)
-    // 剩餘車位抓不到時，仍然列出路段（顯示「無即時資料」）
-    const withSpaces = await addSpaces(city, nearby).catch((error) => {
-      console.error(`${cityName(city)}路邊停車格即時車位抓取失敗`, error.message)
-      return nearby
-    })
-    const nearest = withSpaces
-      .filter((segment) => !segment.noCar)
+    // 最近的路段（剩餘車位抓不到時仍然列出，顯示「無即時資料」），有空位的排前面
+    const nearest = (await loadStreetSegments(city, query, NEARBY_KM))
       .sort((a, b) => isFull(a) - isFull(b) || a.distance - b.distance)
       .slice(0, SHOW_SEGMENTS)
 

@@ -184,16 +184,21 @@
 ```
 .
 ├── index.js                 進入點：建立 bot，依訊息內容與按鈕（postback）分派指令
-├── sources/                 資料來源：抓資料、整理格式
-│   └── ntpc.js              新北市開放資料的分頁抓取（停車場與公車共用）
+├── sources/                 資料來源：抓資料、整理格式、快取（commands/ 只負責查詢流程與回覆）
+│   ├── ntpc.js              新北市開放資料的分頁抓取（停車場與公車共用）
+│   ├── parkingOpenData.js   雙北停車場：基本資料、剩餘車位、空位變化
+│   ├── parkingTdx.js        交通部 TDX 的停車場（雙北以外）與路邊停車格，兩種共用同一套抓法
+│   ├── busOpenData.js       雙北公車：站牌、路線、到站時間（等新北市的資料更新完整）
+│   ├── busTdx.js            交通部 TDX 的公車：雙北以外的市區公車、公路客運、雙北的備援
+│   └── busRoutes.js         公車路線：路線詳細、直接查路線、名稱相近的路線
 ├── commands/
 │   ├── parking.js           附近汽車與機車停車場（含排序、篩選、擴大範圍、營業狀態）
-│   ├── street.js            附近路邊停車格（交通部 TDX）
-│   ├── bus.js               附近公車站牌（含公路客運、路線詳細的資料）
+│   ├── street.js            附近路邊停車格
+│   ├── bus.js               附近公車站牌（含公路客運）
 │   └── route.js             路線詳細：公車現在在哪、還有幾站
 ├── templates/               Flex 卡片樣板（parking：停車場與路邊停車格、bus、route、theme：配色與標頭、help：使用說明、greeting：打招呼的回覆、fallback：看不懂的文字的回覆、TDX 資料來源標示）
 ├── utils/
-│   ├── cached.js            快取抓取結果（停車場與公車共用；可以在背景更新、抓不到時沿用舊資料）
+│   ├── cached.js            快取抓取結果（可以在背景更新、抓不到時沿用舊資料），以及依 key 存很多份的快取
 │   ├── http.js              開放資料的請求（設定時間上限）
 │   ├── distance.js          經緯度距離計算（Haversine）
 │   ├── format.js            距離、時間與通知預覽文字的格式

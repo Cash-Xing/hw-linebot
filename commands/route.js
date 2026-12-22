@@ -1,4 +1,4 @@
-import { findRouteStops, LINE_KM, loadRouteDetail, suggestRoutes } from './bus.js'
+import { findRouteStops, LINE_KM, loadRouteDetail, suggestRoutes } from '../sources/busRoutes.js'
 import { quickReplyItem, refreshAction } from '../utils/refresh.js'
 import { normalizeRoute } from '../utils/routeQuery.js'
 import { etaText, headlineOf, isRunning, markBuses } from '../utils/busPosition.js'

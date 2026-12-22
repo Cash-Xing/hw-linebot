@@ -272,19 +272,3 @@ export const cellBounds = ({ latitude, longitude }, radiusKm) => {
     east: (cellLng + 1) * CELL_DEGREES + marginLng,
   }
 }
-
-// 簡單的快取：key → { value, at }；超過上限時刪掉最早存的
-export const createCache = (ttl, limit = 500) => {
-  const entries = new Map()
-  return {
-    get: (key) => {
-      const entry = entries.get(key)
-      return entry && Date.now() - entry.at < ttl ? entry.value : undefined
-    },
-    set: (key, value) => {
-      entries.delete(key)
-      entries.set(key, { value, at: Date.now() })
-      if (entries.size > limit) entries.delete(entries.keys().next().value)
-    },
-  }
-}
