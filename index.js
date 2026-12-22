@@ -22,6 +22,7 @@ import {
   routeAction,
 } from './utils/refresh.js'
 import { prepareEvent, withDeadline } from './utils/reply.js'
+import { addHealthCheck, keepAwake, keepAwakeUrl } from './utils/keepAwake.js'
 import { detectCity, warmUpTdx } from './utils/tdx.js'
 import { showLoading } from './utils/loading.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
@@ -283,7 +284,7 @@ bot.on('postback', (event) => {
   }
 })
 
-// 伺服器啟動時（例如 Render 休眠後被喚醒）先抓好即時資料：
+// 伺服器啟動時（例如部署新版本、Render 休眠後被喚醒）先抓好即時資料：
 // 使用者按「用上次的位置」「重新整理」這類不用先輸入指令的按鈕時，第一次查詢不用等抓資料
 const warmUp = async () => {
   const started = Date.now()
@@ -291,10 +292,13 @@ const warmUp = async () => {
   console.log(`即時資料預先載入完成（${((Date.now() - started) / 1000).toFixed(1)} 秒）`)
 }
 
-bot.listen('/', process.env.PORT || 3000, () => {
+const server = bot.listen('/', process.env.PORT || 3000, () => {
   console.log('機器人啟動')
   warmUp()
   // 伺服器醒著時定時抓雙北的剩餘車位，累積「N 分鐘內少了幾格」的空位變化
-  // （Render 免費方案沒人查詢時會休眠，休眠時不會抓，也不會讓伺服器保持清醒）
+  // （這是往外抓資料，不會讓 Render 保持清醒；保持清醒靠下面的 keepAwake）
   setInterval(() => prefetchParking(), TREND_POLL_MS).unref()
 })
+// GET /health：確認伺服器醒著、部署的是哪個版本；在 Render 上每 10 分鐘連一次自己，不讓免費方案休眠
+addHealthCheck(server)
+keepAwake(keepAwakeUrl())
