@@ -7,6 +7,7 @@ import {
   REALTIME_TIMEOUT_MS,
   STATIC_TIMEOUT_MS,
 } from '../utils/http.js'
+import { fetchNtpc } from '../sources/ntpc.js'
 import { altText } from '../utils/format.js'
 import { etaText, todayTimes } from '../utils/busPosition.js'
 import { quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
@@ -39,7 +40,7 @@ const TPE_STOPS_URL = 'https://tcgbusfs.blob.core.windows.net/blobbus/GetStop.gz
 const TPE_ROUTES_URL = 'https://tcgbusfs.blob.core.windows.net/blobbus/GetRoute.gz'
 const TPE_ETA_URL = 'https://tcgbusfs.blob.core.windows.net/blobbus/GetEstimateTime.gz'
 
-const PAGE_SIZE = 1000
+// 新北市的公車資料有好幾萬筆，一次平行抓 8 頁
 const PARALLEL_PAGES = 8
 // 站牌和路線資料很少變動，快取一天；到站時間變動快，只快取 30 秒
 const STOP_CACHE_MS = 24 * 60 * 60 * 1000
@@ -64,22 +65,6 @@ const POOL_STOPS = 10
 const SHOW_BUSES = 5
 // 「看全部路線」最多列出這麼多筆（一張卡片的資料上限是 30 KB，30 筆約 20 KB）
 const MAX_ALL_BUSES = 30
-
-// 新北市：一次平行抓好幾頁；只要有一頁不滿 1000 筆，就代表已經到最後一頁
-// 每抓到一頁就用 map 整理成需要的格式，不保留原始資料，省記憶體
-const fetchNtpc = async (url, map, timeout) => {
-  const rows = []
-  for (let start = 0; ; start += PARALLEL_PAGES) {
-    const sizes = await Promise.all(
-      Array.from({ length: PARALLEL_PAGES }, async (_, i) => {
-        const data = await getData(url, { params: { page: start + i, size: PAGE_SIZE }, timeout })
-        for (const value of data) rows.push(map(value))
-        return data.length
-      }),
-    )
-    if (sizes.some((size) => size < PAGE_SIZE)) return rows
-  }
-}
 
 // 臺北市：下載 .gz 後解壓縮，資料在 BusInfo 裡；開頭可能有 BOM
 const fetchTaipei = async (url, timeout) => {
@@ -106,9 +91,8 @@ const cities = [
     prefix: 'NWT',
     fetchStops: async () => {
       const [stops, routes] = await Promise.all([
-        fetchNtpc(
-          NTPC_STOPS_URL,
-          (stop) => ({
+        fetchNtpc(NTPC_STOPS_URL, {
+          map: (stop) => ({
             id: String(stop.id),
             locationId: String(stop.stoplocationid),
             name: stop.namezh,
@@ -119,11 +103,11 @@ const cities = [
             goBack: String(stop.goback),
             seq: Number(stop.seqno),
           }),
-          STATIC_TIMEOUT_MS,
-        ),
-        fetchNtpc(
-          NTPC_ROUTES_URL,
-          (route) => ({
+          timeout: STATIC_TIMEOUT_MS,
+          parallel: PARALLEL_PAGES,
+        }),
+        fetchNtpc(NTPC_ROUTES_URL, {
+          map: (route) => ({
             id: String(route.id),
             name: route.namezh,
             departure: route.departurezh,
@@ -139,22 +123,23 @@ const cities = [
               },
             },
           }),
-          STATIC_TIMEOUT_MS,
-        ),
+          timeout: STATIC_TIMEOUT_MS,
+          parallel: PARALLEL_PAGES,
+        }),
       ])
       return { stops, routes }
     },
     fetchEta: () => {
-      return fetchNtpc(
-        NTPC_ETA_URL,
-        (record) => ({
+      return fetchNtpc(NTPC_ETA_URL, {
+        map: (record) => ({
           stopId: String(record.stopid),
           routeId: String(record.routeid),
           goBack: String(record.goback),
           estimate: String(record.estimatetime),
         }),
-        REALTIME_TIMEOUT_MS,
-      )
+        timeout: REALTIME_TIMEOUT_MS,
+        parallel: PARALLEL_PAGES,
+      })
     },
   },
   {

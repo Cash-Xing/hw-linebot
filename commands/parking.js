@@ -3,6 +3,7 @@ import { parseEntrances, parseParks } from '../utils/parkXml.js'
 import { distance } from '../utils/distance.js'
 import { cached } from '../utils/cached.js'
 import { getData, REALTIME_TIMEOUT_MS, STATIC_TIMEOUT_MS } from '../utils/http.js'
+import { fetchNtpc } from '../sources/ntpc.js'
 import { altText, formatDistance } from '../utils/format.js'
 import templateParking, { parkingStatus } from '../templates/parking.js'
 import { estimateFee, hourlyMidPrice } from '../utils/parkingFee.js'
@@ -38,7 +39,6 @@ const NTPC_SPACES_URL =
 const TPE_PLACES_URL = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.xml'
 const TPE_SPACES_URL = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.xml'
 
-const PAGE_SIZE = 1000
 // 停車場基本資料很少變動，快取一天；剩餘車位約每分鐘更新，快取 1 分鐘
 const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
 const SPACES_CACHE_MS = 60 * 1000
@@ -50,20 +50,6 @@ const RETRY_MS = 60 * 1000
 const NEARBY_KM = 3
 const EXPAND_KM = 5
 const SHOW_PLACES = 5
-
-// 新北市的 API 每頁最多 1000 筆，一直抓到空頁為止
-// 每抓到一頁就用 map 整理成需要的格式（回傳 null 的略過），不保留原始資料，省記憶體
-const fetchNtpc = async (url, map, timeout) => {
-  const rows = []
-  for (let page = 0; ; page++) {
-    const data = await getData(url, { params: { page, size: PAGE_SIZE }, timeout })
-    if (data.length === 0) return rows
-    for (const value of data) {
-      const row = map(value)
-      if (row) rows.push(row)
-    }
-  }
-}
 
 // 臺北市的 XML；只抓需要的欄位，值一律是字串，和新北市一致
 const PLACE_FIELDS = [
@@ -132,17 +118,18 @@ const cities = [
     tdx: 'NewTaipei',
     loadPlaces: cached(
       async () => {
-        return fetchNtpc(
-          NTPC_PLACES_URL,
-          (value) => (hasSpaces(value) ? toPlace(value, value.ADDRESS) : null),
-          STATIC_TIMEOUT_MS,
-        )
+        return fetchNtpc(NTPC_PLACES_URL, {
+          map: (value) => (hasSpaces(value) ? toPlace(value, value.ADDRESS) : null),
+          timeout: STATIC_TIMEOUT_MS,
+        })
       },
       PLACES_CACHE_MS,
       { ...PLACES_OPTIONS, label: '新北市停車場資料' },
     ),
     fetchSpaces: async () => {
-      return toSpaces(await fetchNtpc(NTPC_SPACES_URL, toSpace, REALTIME_TIMEOUT_MS))
+      return toSpaces(
+        await fetchNtpc(NTPC_SPACES_URL, { map: toSpace, timeout: REALTIME_TIMEOUT_MS }),
+      )
     },
   },
   {
