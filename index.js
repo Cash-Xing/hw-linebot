@@ -280,6 +280,10 @@ bot.on('message', (event) => {
       // 沒有先選擇查詢項目（或已逾時）就傳位置
       askQueryType(event)
     }
+  } else if (event.source.type === 'user') {
+    // 貼圖、圖片、影片、語音、檔案：看不懂，一對一聊天時回覆能查什麼；群組裡不插話
+    // 正在等使用者傳位置的話不清掉，回覆後仍然可以傳位置或打地名
+    event.reply(templateUnknown()).catch((error) => console.error(error))
   }
 })
 

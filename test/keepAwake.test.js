@@ -4,6 +4,14 @@ import http from 'node:http'
 import { addHealthCheck, healthStatus, keepAwake, keepAwakeUrl } from '../utils/keepAwake.js'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// 等到條件成立（最多等 timeoutMs）；不用固定的等待時間，電腦忙的時候測試才不會偶爾失敗
+const waitFor = async (check, timeoutMs = 2000) => {
+  const start = Date.now()
+  while (!check()) {
+    if (Date.now() - start > timeoutMs) throw new Error(`等了 ${timeoutMs} 毫秒條件仍不成立`)
+    await sleep(5)
+  }
+}
 
 test('在 Render 上才保持清醒，可以用 KEEP_AWAKE=false 關閉', () => {
   const url = 'https://hw-linebot.onrender.com'
@@ -71,9 +79,8 @@ test('定時連線；連不到只記錄，不會拋出錯誤', async () => {
     return { ok: calls.length !== 3, status: 503 }
   }
   const timer = keepAwake('https://example.onrender.com/health', { intervalMs: 5, fetchImpl })
-  await sleep(40)
+  await waitFor(() => calls.length >= 3)
   clearInterval(timer)
-  assert.ok(calls.length >= 3)
   assert.ok(calls.every((url) => url === 'https://example.onrender.com/health'))
   assert.equal(keepAwake(null), null)
 })
