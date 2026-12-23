@@ -75,6 +75,8 @@ const TAIPEI_ETA = [
   // 市政府：601 再 90 秒（2 分）、602 再 150 秒，依此類推
   ...CITY_HALL.map((n) => eta(`60${n}1`, `1010${n}`, '0', String(60 * n + 30))),
 ]
+// 另外加上的到站資料，讓內容和之前不一樣（一直沒變會當作停止更新）
+let moreEta = []
 // 新北市：藍1 停北門（約 420 公尺）
 const NTPC_ROUTES = [{ id: '20001', namezh: '藍1', departurezh: '板橋', destinationzh: '北門' }]
 const north = offset(300, 300)
@@ -96,7 +98,7 @@ const NTPC_ETA = [{ stopid: '20011', routeid: '20001', goback: '0', estimatetime
 fakeApis({
   'GetRoute.gz': () => taipeiGzip(TAIPEI_ROUTES),
   'GetStop.gz': () => taipeiGzip(TAIPEI_STOPS),
-  'GetEstimateTime.gz': () => taipeiGzip(TAIPEI_ETA),
+  'GetEstimateTime.gz': () => taipeiGzip([...TAIPEI_ETA, ...moreEta]),
   '0ee4e6bf-cee6-4ec8-8fe1-71f544015127': ntpcPages(NTPC_ROUTES),
   '34b402a8-53d9-483d-9406-24a682c2d6dc': ntpcPages(NTPC_STOPS),
   '07f7ccb3-ed00-43c4-966d-08e9dab24e95': ntpcPages(NTPC_ETA),
@@ -205,7 +207,8 @@ test('公車卡片上點路線：看這條路線的公車在哪', async () => {
 
 // 放在最後：改了現在時間
 test('到站時間扣掉抓取後經過的時間', async () => {
-  // 先跳到 10 分鐘後，快取都過期，到站時間重新抓
+  // 先跳到 10 分鐘後，快取都過期，到站時間重新抓到更新過的內容
+  moreEta = [eta('9999', '10003', '0', '60')]
   const start = Date.now() + 10 * 60 * 1000
   const now = mock.method(Date, 'now', () => start)
   try {

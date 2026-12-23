@@ -35,6 +35,10 @@ const ETA_RETRY_MS = 3 * 1000
 const ETA_WAIT_MS = 40 * 1000
 // 資料更新中時，可以沿用 2 分鐘內的上一份完整資料
 const ETA_REUSE_MS = 2 * 60 * 1000
+// 內容超過這麼久完全沒變，當作資料來源停止更新（平常新北市約 2 分鐘、臺北市幾秒就會變）
+// 有剩餘秒數的班次太少時（例如深夜）不判斷：都是「末班已過」的話，內容本來就不會變
+const ETA_FROZEN_MS = 10 * 60 * 1000
+const ETA_FROZEN_MIN_RUNNING = 0.01
 // 抓取失敗後，這段時間內不再重抓（直接沿用舊資料或改用備援），資料來源連不上時查詢不用每次都等逾時
 const STOPS_RETRY_MS = 60 * 1000
 const ETA_RETRY_MS_AFTER_FAIL = 30 * 1000
@@ -193,6 +197,26 @@ const groupEta = (records) => {
   return byStop
 }
 
+// 兩份到站資料（groupEta 的結果）是不是完全一樣
+const sameEta = (a, b) => {
+  if (a.size !== b.size) return false
+  for (const [stopId, buses] of a) {
+    const others = b.get(stopId)
+    if (others?.length !== buses.length) return false
+    const same = buses.every((bus, i) => {
+      const other = others[i]
+      return (
+        bus.routeId === other.routeId &&
+        bus.goBack === other.goBack &&
+        bus.seconds === other.seconds &&
+        bus.status === other.status
+      )
+    })
+    if (!same) return false
+  }
+  return true
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 for (const city of cities) {
@@ -209,8 +233,24 @@ for (const city of cities) {
     { background: true, retryMs: STOPS_RETRY_MS, label: `${city.name}公車站牌資料` },
   )
 
-  // 最近一份完整的到站資料 { at: 抓取時間, byStop }
+  // 最近一份完整的到站資料 { at, fetchedAt, byStop }
+  // at 是第一次看到這份內容的時間，剩餘秒數從這時開始倒數；fetchedAt 是最近一次抓取的時間
+  // 新北市約 2 分鐘才更新一次秒數，中間重抓會拿到一模一樣的內容：從抓取時間倒數的話，
+  // 「10 分」會一直停在 10 分，到站時間最多晚報約 2 分鐘
   let lastEta = null
+  const keepEta = (records, fetchedAt) => {
+    const byStop = groupEta(records)
+    let at = lastEta && sameEta(lastEta.byStop, byStop) ? lastEta.at : fetchedAt
+    if (fetchedAt - at >= ETA_FROZEN_MS) {
+      const running = records.filter((record) => /^\d+$/.test(record.estimate)).length
+      if (running > records.length * ETA_FROZEN_MIN_RUNNING) {
+        throw new Error(`${city.name}公車到站資料超過 ${ETA_FROZEN_MS / 60000} 分鐘沒有更新`)
+      }
+      at = fetchedAt
+    }
+    lastEta = { at, fetchedAt, byStop }
+    return lastEta
+  }
 
   // 回傳完整的到站資料；等太久仍不完整時拋出錯誤（不會被快取，下次查詢會重新抓）
   city.loadEta = cached(
@@ -230,7 +270,7 @@ for (const city of cities) {
         } catch (error) {
           // 連不上（例如伺服器故障）時重試也沒用，直接失敗（查詢時會改向 TDX 查）
           if (isConnectionError(error)) {
-            if (lastEta && Date.now() - lastEta.at < ETA_REUSE_MS) return lastEta
+            if (lastEta && Date.now() - lastEta.fetchedAt < ETA_REUSE_MS) return lastEta
             throw new Error(`${city.name}公車到站資料抓取失敗：${error.message}`, { cause: error })
           }
           // 其他錯誤（更新期間偶爾發生）當成不完整再試一次
@@ -242,11 +282,8 @@ for (const city of cities) {
         const isComplete =
           count >= stopCount * ETA_COMPLETE_RATIO || (count > 0 && count === previousCount)
 
-        if (isComplete) {
-          lastEta = { at, byStop: groupEta(records) }
-          return lastEta
-        }
-        if (lastEta && Date.now() - lastEta.at < ETA_REUSE_MS) return lastEta
+        if (isComplete) return keepEta(records, at)
+        if (lastEta && Date.now() - lastEta.fetchedAt < ETA_REUSE_MS) return lastEta
         if (Date.now() + ETA_RETRY_MS > deadline) throw new Error(`${city.name}公車到站資料更新中`)
 
         previousCount = count

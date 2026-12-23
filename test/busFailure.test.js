@@ -49,17 +49,17 @@ const run = async (command, params) => {
   return event.replies[0]
 }
 
-test('到站時間抓不到：說明資料更新中，不顯示錯誤的到站時間', async () => {
-  assert.equal(
-    await run(commandBus, { ...CENTER, city: 'Taipei' }),
-    '公車到站資料更新中，請稍後再試',
-  )
+test('到站時間抓不到：說明資料更新中，附上「再查一次」，不顯示錯誤的到站時間', async () => {
+  const reply = await run(commandBus, { ...CENTER, city: 'Taipei' })
+  assert.equal(reply.text, '公車到站資料更新中，請稍後再試')
+  assert.deepEqual(buttonsOf(reply), ['再查一次'])
 })
 
 test('附近沒有站牌、但新北市的資料抓不到：不說附近沒有站牌', async () => {
   const far = offset(8000)
   const reply = await run(commandBus, { latitude: far.lat, longitude: far.lng, city: 'Taipei' })
-  assert.equal(reply, '部分公車資料暫時無法取得，請稍後再試')
+  assert.equal(reply.text, '部分公車資料暫時無法取得，請稍後再試')
+  assert.deepEqual(buttonsOf(reply), ['再查一次'])
 })
 
 test('看全部路線時站牌找不到、又有資料抓不到：請稍後再試，附上「再查一次」', async () => {

@@ -39,8 +39,16 @@ const PRICE_PATTERNS = [
   [/每半小?時\s*(?:新[臺台]幣)?\s*(\d[\d,]*)\s*元/g, 2],
 ]
 
+// 臺北市有些停車場沒有寫「/時」，例如「計時：小型車40元(0700-2130)、10元(2130-0700)，全程以半小時計」
+// 同樣寫「全程以半小時計」的其他停車場都是「元/時」，所以當成每小時的價格（用在拿掉括號之後的文字）
+const NO_UNIT_PATTERN =
+  /計時\s*[:：]\s*(?:小型車|汽車)\s*[:：]?\s*(\d[\d,]*\s*元(?:\s*、\s*\d[\d,]*\s*元)*)(?!\s*[/、])/g
+
 const hourlyPrices = (text) => {
   const prices = new Set()
+  for (const [, list] of text.matchAll(NO_UNIT_PATTERN)) {
+    for (const [price] of list.matchAll(/\d[\d,]*/g)) prices.add(Number(price.replace(/,/g, '')))
+  }
   for (const [pattern, times] of PRICE_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       const vehicle = vehicleBefore(text, match.index)
@@ -91,7 +99,18 @@ export const summarizeFee = (payment) => {
     return { label: '計時', text: `${prices[0]}～${prices[prices.length - 1]} 元/時` }
   }
 
-  return shortFee(text)
+  return shortFee(carPart(text))
+}
+
+// 第一句以其他車種開頭時（例如「大型車計時100元;小型車計次200元」），改用寫小型車的那一句，先找不是月租的
+const carPart = (text) => {
+  const parts = text.split(/[;。]/).filter((part) => part.trim())
+  const mentions = (part, vehicles) => vehicles.some((vehicle) => part.includes(vehicle))
+  const first = parts[0]?.trim() ?? ''
+  const isOther = VEHICLES.some((vehicle) => first.startsWith(vehicle))
+  if (!isOther || mentions(first, CAR_VEHICLES)) return text
+  const cars = parts.filter((part) => mentions(part, CAR_VEHICLES))
+  return cars.find((part) => !/月租|季租/.test(part)) ?? cars[0] ?? text
 }
 
 // 抓不到價格時，顯示第一句；太長就截斷。只有標點符號（例如「;」）時當作沒有提供

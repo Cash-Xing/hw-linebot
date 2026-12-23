@@ -100,7 +100,7 @@ const allRoutesButton = (value, location) => {
   ]
 }
 
-// location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的抓取時間
+// location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的時間（第一次看到這份內容的時間）
 export default (value, { location, etaAt }) => {
   const subtitle = [value.address, value.count > 0 ? `共 ${value.count} 班車在路上` : '']
     .filter(Boolean)

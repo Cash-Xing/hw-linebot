@@ -258,7 +258,7 @@ const notFoundReply = (query, radius, routeName, data) => {
     return tdxUnavailableText(`${cityName(data.cityError.area)}的公車資料`, data.cityError.reason)
   }
   if (routeName) return routeNotFoundReply(query, radius, routeName, data)
-  if (data.isPartial) return '部分公車資料暫時無法取得，請稍後再試'
+  if (data.isPartial) return retryReply('部分公車資料暫時無法取得，請稍後再試', 'bus', query)
   const text = hasTdxKey()
     ? `附近 ${radius} 公里內查無公車站牌`
     : `附近 ${radius} 公里內查無公車站牌（目前只提供臺北市與新北市的公車資料）`
@@ -333,7 +333,7 @@ const loadEtas = async (places, routeName, data) => {
   return { etaOf, routesOf, isBackupEta }
 }
 
-// 一個站位的所有班次（扣掉抓取後經過的時間）；點一列可以看路線詳細
+// 一個站位的所有班次（扣掉到站資料更新後經過的時間）；點一列可以看路線詳細
 const busesOf = (stop, { etaOf, routesOf }) => {
   const eta = etaOf(stop)
   if (!eta) return []
@@ -451,7 +451,7 @@ export default async (event, query = event.message) => {
     const etas = await loadEtas(nearest, routeName, data)
     const usedEtas = nearest.flatMap((place) => place.stops.map(etas.etaOf)).filter(Boolean)
     if (usedEtas.length === 0) {
-      await event.reply('公車到站資料更新中，請稍後再試')
+      await event.reply(retryReply('公車到站資料更新中，請稍後再試', 'bus', query))
       return
     }
 

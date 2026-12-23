@@ -31,6 +31,37 @@ test('大型重型機車可以停汽車位，價格不當成機車的', () => {
   assert.equal(fee.text, '50 元/時')
 })
 
+test('沒有寫「/時」的計時價格（臺北市建國北路高架橋下、三號水門）', () => {
+  const bridge =
+    '計時：小型車(含大型重型機車)40元(0700-2130)、10元(2130-0700)，全程以半小時計。月租：小型車全日5,000元/月。免費停車：機車。'
+  assert.deepEqual(summarizeFee(bridge), { label: '計時', text: '10～40 元/時' })
+  assert.equal(hourlyMidPrice(bridge), 25)
+  assert.equal(estimateFee(bridge, 2).text, '約 20～80 元')
+  // 大型車的 40 元、月租的 2,400 元不算
+  const gate =
+    '計時:小型車30元，大型車40元，全程以半小時計費。月租:小型車全日2,400元月，大型車全日5,760元。'
+  assert.equal(summarizeFee(gate).text, '30 元/時')
+  // 有寫單位的照單位算
+  assert.equal(summarizeFee('計時：小型車30元/半小時').text, '60 元/時')
+  assert.equal(hourlyMidPrice('計時：小型車30元/次'), null)
+})
+
+test('第一句以其他車種開頭：顯示小型車的收費，先找不是月租的', () => {
+  const text = (payment) => summarizeFee(payment).text
+  assert.equal(
+    text('大型車計時100元;大型車月租6000元;小型車計次200元;小型車月租3000元;'),
+    '小型車計次200元',
+  )
+  assert.equal(text('大型車計次100元;小型車月租3000元;小型車計次50元;'), '小型車計次50元')
+  assert.equal(text('大型車月租4000元;小型車月租2000元;'), '小型車月租2000元')
+  assert.equal(text('大型車計次100元;'), '大型車計次100元')
+  // 「月租：」後面才寫車種：拿掉第一句會看不出是月租，照原本的顯示
+  assert.equal(
+    text('月租：機車全日1,000元/月。小型車平面車位3,500元。'),
+    '月租：機車全日1,000元/月',
+  )
+})
+
 test('抓不到價格時顯示縮短的第一句', () => {
   assert.deepEqual(summarizeFee('50元/次，月租500元'), {
     label: '收費',
