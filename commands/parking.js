@@ -6,7 +6,7 @@ import { estimateFee, hourlyMidPrice } from '../utils/parkingFee.js'
 import { openState } from '../utils/serviceTime.js'
 import { PARKING_HOURS, quickReplyItem, refreshAction, retryReply } from '../utils/refresh.js'
 import { cityName, DOUBLE_TAIPEI, hasTdxKey, tdxUnavailableText } from '../utils/tdx.js'
-import { cities, loadCity } from '../sources/parkingOpenData.js'
+import { cities, FROZEN_MS, loadCity } from '../sources/parkingOpenData.js'
 import { hasStreetData, loadTdxCarParks } from '../sources/parkingTdx.js'
 
 // 只顯示這個距離內的停車場；查不到時可以擴大到 EXPAND_KM
@@ -51,6 +51,10 @@ const summary = (places) => {
 const DEFAULT_HOURS = 2
 const ESTIMATE_NOTE =
   '停車費是依收費說明估算的：分時段、平假日價格不同時是一個範圍，未滿 1 小時等計費規則沒有算進去，實際以現場公告為準'
+// 雙北的即時車位資料很久沒變（資料來源可能停止更新）時，卡片不顯示車位數，前面說明原因
+const frozenNote = (city) => {
+  return `${city}的即時車位資料已經超過 ${FROZEN_MS / 60000} 分鐘完全沒有變動，可能停止更新了，先不顯示${city}停車場的車位數`
+}
 const SORT_NOTES = {
   cheap: '依每小時價格由低到高排列（分時段計費的取中間值，抓不到價格的排在後面）',
   available: '只列出目前確定有空位、不在休息時間的停車場',
@@ -267,7 +271,9 @@ export default async (event, query = event.message) => {
       quickReply: { items: optionItems(query) },
     }
     // 換了排序方式或範圍時，先說明這次是怎麼列的
+    const frozenCities = [...new Set(nearest.map((place) => place.frozenCity).filter(Boolean))]
     const notes = [
+      ...frozenCities.map(frozenNote),
       radius !== NEARBY_KM ? `查詢範圍：附近 ${radius} 公里內` : '',
       sort === 'cheap' && hours
         ? `依停 ${hours} 小時的估計停車費由低到高排列（是範圍的取中間值，抓不到價格的排在後面）`

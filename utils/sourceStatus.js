@@ -7,7 +7,7 @@ const MAX_MESSAGE = 200
 
 const entry = (name) => {
   if (!sources.has(name)) {
-    sources.set(name, { lastSuccess: null, lastError: null, failed: false })
+    sources.set(name, { lastSuccess: null, lastError: null, failed: false, unchangedSince: null })
   }
   return sources.get(name)
 }
@@ -27,23 +27,36 @@ export const recordFailure = (name, error, at = Date.now()) => {
   Object.assign(entry(name), { lastError: { at, message }, failed: true })
 }
 
+// 抓得到、但內容很久沒有變動（資料來源可能停止更新）：since 是內容最近一次變動的時間，恢復變動時傳 null
+export const recordUnchanged = (name, since) => {
+  entry(name).unchangedSince = since
+}
+
 // 臺灣時間，例如「2026-12-22 14:30:05」（臺灣沒有夏令時間，固定是 UTC+8）
 export const taipeiTime = (at) => {
   return new Date(at + 8 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ')
 }
 
 // 每個資料來源的狀態：
-// state 是「正常」（最近一次抓取成功）、「抓不到」（最近一次失敗）、「還沒抓過」
+// state 是「正常」（最近一次抓取成功）、「抓不到」（最近一次失敗）、「還沒抓過」，
+// 或「沒有更新」（抓得到，但內容很久沒變，例如新北市的剩餘車位停在同一份）
 // lastSuccess 是最近一次成功的時間；lastError 是最近一次失敗的時間與原因（沒有失敗過就沒有這個欄位）
+// unchangedSince 是「沒有更新」時，內容最近一次變動的時間（伺服器啟動後才開始記，最早就是啟動的時間）
+const stateOf = ({ lastSuccess, failed, unchangedSince }) => {
+  if (failed) return '抓不到'
+  if (lastSuccess === null) return '還沒抓過'
+  return unchangedSince === null ? '正常' : '沒有更新'
+}
 export const sourceStatus = () => {
   return Object.fromEntries(
-    [...sources].map(([name, { lastSuccess, lastError, failed }]) => {
-      const state = failed ? '抓不到' : lastSuccess === null ? '還沒抓過' : '正常'
+    [...sources].map(([name, source]) => {
+      const { lastSuccess, lastError, unchangedSince } = source
       return [
         name,
         {
-          state,
+          state: stateOf(source),
           lastSuccess: lastSuccess === null ? null : taipeiTime(lastSuccess),
+          ...(unchangedSince === null ? {} : { unchangedSince: taipeiTime(unchangedSince) }),
           ...(lastError
             ? { lastError: { at: taipeiTime(lastError.at), message: lastError.message } }
             : {}),

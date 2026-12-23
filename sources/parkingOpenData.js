@@ -2,6 +2,7 @@
 // 基本資料一天更新一次（在背景更新）；剩餘車位快取 1 分鐘，抓不到時沿用 10 分鐘內的舊資料
 import proj4 from 'proj4'
 import { cached } from '../utils/cached.js'
+import { recordUnchanged } from '../utils/sourceStatus.js'
 import { parseEntrances, parseParks } from '../utils/parkXml.js'
 import { getData, REALTIME_TIMEOUT_MS, STATIC_TIMEOUT_MS } from '../utils/http.js'
 import { spacesTrend } from '../utils/spacesTrend.js'
@@ -148,11 +149,40 @@ const TREND_SAVE_MS = 4 * 60 * 1000
 // 伺服器醒著時，每隔這麼久在背景抓一次剩餘車位，就算沒人查詢也能累積變化
 export const TREND_POLL_MS = 5 * 60 * 1000
 
+// ---- 資料沒有更新：整個城市的剩餘車位超過這麼久完全沒變，就當作資料來源停止更新 ----
+// 新北市的即時車位資料曾經停在同一份（網頁寫每 3 分鐘更新），數字一直不變，卡片上卻像是即時的
+// 幾百座停車場，平常幾分鐘內就會有變動，半夜車少也很少整整 30 分鐘都沒變
+// 這時不顯示車位數（當作沒有即時資料），並在回覆前面說明；資料恢復變動後馬上照常顯示
+// 只存在記憶體：伺服器剛啟動時不知道之前多久沒變，要等滿 30 分鐘才判斷得出來
+export const FROZEN_MS = 30 * 60 * 1000
+
+// 兩份剩餘車位是不是完全一樣
+const sameSpaces = (a, b) => {
+  if (a.byId.size !== b.byId.size) return false
+  for (const [id, value] of a.byId) {
+    const other = b.byId.get(id)
+    if (!other || other.car !== value.car || other.motor !== value.motor) return false
+  }
+  return true
+}
+
+// 剩餘車位是不是已經很久沒變（spaces.changedAt 是內容最近一次變動的時間）
+export const isFrozen = (spaces) => {
+  return Boolean(spaces.at && spaces.changedAt && spaces.at - spaces.changedAt >= FROZEN_MS)
+}
+
 for (const city of cities) {
   city.history = []
+  // 上一次抓到的剩餘車位，用來判斷內容有沒有變
+  let latest = null
+  const label = `${city.name}剩餘車位`
   city.loadSpaces = cached(
     async () => {
       const spaces = await city.fetchSpaces()
+      spaces.changedAt = latest && sameSpaces(latest, spaces) ? latest.changedAt : spaces.at
+      latest = spaces
+      // GET /health 顯示「沒有更新」
+      recordUnchanged(label, isFrozen(spaces) ? spaces.changedAt : null)
       const last = city.history.at(-1)
       if (!last || spaces.at - last.at >= TREND_SAVE_MS) {
         city.history.push(spaces)
@@ -163,7 +193,7 @@ for (const city of cities) {
       return spaces
     },
     SPACES_CACHE_MS,
-    { staleMs: SPACES_STALE_MS, retryMs: RETRY_MS, label: `${city.name}剩餘車位` },
+    { staleMs: SPACES_STALE_MS, retryMs: RETRY_MS, label },
   )
 }
 
@@ -198,18 +228,24 @@ export const loadCity = async (city, vehicle) => {
       return { at: null, byId: new Map() }
     }),
   ])
-  const past = spaces.at ? pastSpaces(city, spaces.at) : null
+  // 資料很久沒更新時，不顯示車位數；frozenCity 讓卡片與回覆前面說明是哪個城市的資料
+  // （本來就沒有即時車位的停車場，例如新北市的機車位，照樣顯示「沒有提供即時車位」）
+  const frozen = isFrozen(spaces)
+  const past = spaces.at && !frozen ? pastSpaces(city, spaces.at) : null
   const minutes = past ? Math.round((spaces.at - past.at) / 60000) : 0
   const totalOf = (place) => (vehicle === 'motor' ? place.totalMotor : place.totalCar)
   return places
     .filter((place) => totalOf(place) > 0)
     .map((place) => {
-      const available = spaces.byId.get(place.id)?.[vehicle] ?? null
+      const live = spaces.byId.get(place.id)?.[vehicle] ?? null
+      const hidden = frozen && live !== null
+      const available = hidden ? null : live
       return {
         ...place,
         available,
         total: totalOf(place),
         spacesAt: spaces.at,
+        frozenCity: hidden ? city.name : null,
         trend: past
           ? spacesTrend(available, past.byId.get(place.id)?.[vehicle], totalOf(place), minutes)
           : null,

@@ -78,9 +78,11 @@ const row = (label, text) => {
 const spacesBlock = (value, status, kind) => {
   if (value.available === null || value.available === undefined) {
     const total = Number(value.total) > 0 ? `共 ${value.total} 格・` : ''
+    // frozenCity：有即時車位，但整個城市的資料很久沒變，可能停止更新（sources/parkingOpenData.js）
+    const reason = value.frozenCity ? '即時車位資料沒有更新，先不顯示' : KINDS[kind].noSpaces
     return {
       type: 'text',
-      text: `${total}${KINDS[kind].noSpaces}`,
+      text: `${total}${reason}`,
       size: 'sm',
       color: '#888888',
       wrap: true,
