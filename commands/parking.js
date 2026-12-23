@@ -51,9 +51,23 @@ const summary = (places) => {
 const DEFAULT_HOURS = 2
 const ESTIMATE_NOTE =
   '停車費是依收費說明估算的：分時段、平假日價格不同時是一個範圍，未滿 1 小時等計費規則沒有算進去，實際以現場公告為準'
-// 雙北的即時車位資料很久沒變（資料來源可能停止更新）時，卡片不顯示車位數，前面說明原因
-const frozenNote = (city) => {
-  return `${city}的即時車位資料已經超過 ${FROZEN_MS / 60000} 分鐘完全沒有變動，可能停止更新了，先不顯示${city}停車場的車位數`
+// 雙北的即時車位資料停止更新、或剛啟動還不確定時，不顯示車位數（sources/parkingOpenData.js），說明原因
+// 「只看有空位」不會列出這些停車場，也要說明，才不會以為附近都滿了；同一個城市只說明一次
+const hiddenNotes = (places, sort) => {
+  const cities = new Map(
+    places
+      .filter((place) => place.hiddenSpaces)
+      .map(({ hiddenSpaces }) => [hiddenSpaces.city, hiddenSpaces.reason]),
+  )
+  return [...cities].map(([city, reason]) => {
+    const why =
+      reason === 'checking'
+        ? `機器人剛啟動，還在確認${city}的即時車位資料有沒有更新`
+        : `${city}的即時車位資料已經超過 ${FROZEN_MS / 60000} 分鐘沒有更新`
+    return sort === 'available'
+      ? `${why}，所以沒有列入${city}的停車場`
+      : `${why}，先不顯示${city}停車場的車位數`
+  })
 }
 const SORT_NOTES = {
   cheap: '依每小時價格由低到高排列（分時段計費的取中間值，抓不到價格的排在後面）',
@@ -245,9 +259,13 @@ export default async (event, query = event.message) => {
       return
     }
     if (nearest.length === 0 && sort === 'available' && candidates.length > 0) {
+      const text = `附近 ${radius} 公里內沒有確定有空位、不在休息時間的${name}`
+      const reasons = hiddenNotes(candidates, sort)
       await event.reply(
         emptyReply(
-          `附近 ${radius} 公里內沒有確定有空位、不在休息時間的${name}（有些停車場沒有提供即時車位）`,
+          reasons.length > 0
+            ? [text, ...reasons].join('\n')
+            : `${text}（有些停車場沒有提供即時車位）`,
           query,
           radius,
         ),
@@ -271,9 +289,8 @@ export default async (event, query = event.message) => {
       quickReply: { items: optionItems(query) },
     }
     // 換了排序方式或範圍時，先說明這次是怎麼列的
-    const frozenCities = [...new Set(nearest.map((place) => place.frozenCity).filter(Boolean))]
     const notes = [
-      ...frozenCities.map(frozenNote),
+      ...hiddenNotes(sort === 'available' ? candidates : nearest, sort),
       radius !== NEARBY_KM ? `查詢範圍：附近 ${radius} 公里內` : '',
       sort === 'cheap' && hours
         ? `依停 ${hours} 小時的估計停車費由低到高排列（是範圍的取中間值，抓不到價格的排在後面）`

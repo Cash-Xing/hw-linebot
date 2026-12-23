@@ -63,9 +63,16 @@ export const skipMinute = () => {
 // 新北市的 API 是分頁的：第 0 頁回傳資料，之後回傳空陣列
 export const ntpcPages = (rows) => (options) => (options.params?.page === 0 ? rows : [])
 
-// 臺北市停車場的 XML
+// 臺北市停車場的 XML；updatedAt 是資料寫的更新時間（毫秒），格式是「Wed Dec 23 15:35:00 CST 2026」（臺灣時間）
 const escapeXml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-export const taipeiXml = (parks) => {
+const taipeiClock = (at) => {
+  const [week, day, month, year, time] = new Date(at + 8 * 60 * 60 * 1000)
+    .toUTCString()
+    .replace(',', '')
+    .split(' ')
+  return `${week} ${month} ${day} ${time} CST ${year}`
+}
+export const taipeiXml = (parks, updatedAt = Date.now()) => {
   const body = parks
     .map((park) => {
       const fields = Object.entries(park).map(([key, value]) => {
@@ -74,7 +81,7 @@ export const taipeiXml = (parks) => {
       return `<PARK>${fields.join('')}</PARK>`
     })
     .join('')
-  return `<?xml version="1.0" encoding="UTF-8"?><DATA>${body}</DATA>`
+  return `<?xml version="1.0" encoding="UTF-8"?><DATA><UPDATETIME>${taipeiClock(updatedAt)}</UPDATETIME>${body}</DATA>`
 }
 
 // 臺北市公車的資料：gzip 壓縮的 JSON，資料放在 BusInfo

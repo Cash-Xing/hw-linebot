@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { cached } from '../utils/cached.js'
 import {
   recordFailure,
+  recordFreshness,
   recordSuccess,
-  recordUnchanged,
   registerSource,
   sourceStatus,
   taipeiTime,
@@ -75,10 +75,12 @@ test('cached：有 label 的抓取會記下成功與失敗，沒有 label 的不
   assert.equal(Object.keys(sourceStatus()).length, before)
 })
 
-test('抓得到但內容很久沒變：沒有更新；抓不到時仍然先顯示抓不到；恢復變動就正常', () => {
+test('抓得到但停在舊資料：沒有更新；抓不到時仍然先顯示抓不到；恢復更新就正常', () => {
   const name = '沒有更新測試'
   recordSuccess(name, AT)
-  recordUnchanged(name, AT - 40 * MINUTE)
+  recordFreshness(name, 'checking', AT)
+  assert.deepEqual(sourceStatus()[name], { state: '確認中', lastSuccess: '2026-12-22 14:30:00' })
+  recordFreshness(name, 'frozen', AT - 40 * MINUTE)
   assert.deepEqual(sourceStatus()[name], {
     state: '沒有更新',
     lastSuccess: '2026-12-22 14:30:00',
@@ -88,7 +90,7 @@ test('抓得到但內容很久沒變：沒有更新；抓不到時仍然先顯�
   assert.equal(sourceStatus()[name].state, '抓不到')
   recordSuccess(name, AT + 2 * MINUTE)
   assert.equal(sourceStatus()[name].state, '沒有更新')
-  recordUnchanged(name, null)
+  recordFreshness(name, 'fresh', AT + 2 * MINUTE)
   assert.equal(sourceStatus()[name].state, '正常')
   assert.equal(sourceStatus()[name].unchangedSince, undefined)
 })

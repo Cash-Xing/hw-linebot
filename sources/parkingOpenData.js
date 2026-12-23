@@ -2,8 +2,8 @@
 // 基本資料一天更新一次（在背景更新）；剩餘車位快取 1 分鐘，抓不到時沿用 10 分鐘內的舊資料
 import proj4 from 'proj4'
 import { cached } from '../utils/cached.js'
-import { recordUnchanged } from '../utils/sourceStatus.js'
-import { parseEntrances, parseParks } from '../utils/parkXml.js'
+import { recordFreshness } from '../utils/sourceStatus.js'
+import { parseEntrances, parseParks, parseUpdateTime } from '../utils/parkXml.js'
 import { getData, REALTIME_TIMEOUT_MS, STATIC_TIMEOUT_MS } from '../utils/http.js'
 import { spacesTrend } from '../utils/spacesTrend.js'
 import { fetchNtpc } from './ntpc.js'
@@ -24,7 +24,7 @@ const NTPC_SPACES_URL =
 const TPE_PLACES_URL = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_alldesc.xml'
 const TPE_SPACES_URL = 'https://tcgbusfs.blob.core.windows.net/blobtcmsv/TCMSV_allavailable.xml'
 
-// 停車場基本資料很少變動，快取一天；剩餘車位約每分鐘更新，快取 1 分鐘
+// 停車場基本資料很少變動，快取一天；剩餘車位每幾分鐘更新（臺北市約 5 分鐘、新北市約 3 分鐘），快取 1 分鐘
 const PLACES_CACHE_MS = 24 * 60 * 60 * 1000
 const SPACES_CACHE_MS = 60 * 1000
 // 剩餘車位抓不到時，沿用 10 分鐘內的上一份（卡片上會顯示資料時間）
@@ -80,14 +80,15 @@ const hasSpaces = (value) => {
 }
 
 // 剩餘車位：負數（例如 -9）代表沒有提供即時車位；新北市沒有機車的即時車位
-// 每座停車場整理成 { car, motor }（沒有即時車位的是 null）；at 是抓取時間，顯示在卡片上
+// 每座停車場整理成 { car, motor }（沒有即時車位的是 null）；at 是抓取時間，
+// dataAt 是資料本身寫的更新時間（只有臺北市有，新北市是 null）
 const toCount = (text) => (/^\d+$/.test(String(text ?? '').trim()) ? Number(text) : null)
 const toSpace = (value) => {
   const car = toCount(value.AVAILABLECAR)
   const motor = toCount(value.AVAILABLEMOTOR)
   return car === null && motor === null ? null : [value.ID, { car, motor }]
 }
-const toSpaces = (pairs) => ({ at: Date.now(), byId: new Map(pairs) })
+const toSpaces = (pairs, dataAt = null) => ({ at: Date.now(), dataAt, byId: new Map(pairs) })
 
 // tdx 是 TDX 的縣市代碼：開放資料抓不到時，改查 TDX 的停車場資料
 // 停車場基本資料一天更新一次；已經有資料時在背景更新，抓不到就繼續用舊的
@@ -130,12 +131,12 @@ export const cities = [
       { ...PLACES_OPTIONS, label: '臺北市停車場資料' },
     ),
     fetchSpaces: async () => {
-      const rows = await fetchTaipei(
-        TPE_SPACES_URL,
-        ['ID', 'AVAILABLECAR', 'AVAILABLEMOTOR'],
-        REALTIME_TIMEOUT_MS,
-      )
-      return toSpaces(rows.map(toSpace).filter(Boolean))
+      const xml = await getData(TPE_SPACES_URL, {
+        responseType: 'text',
+        timeout: REALTIME_TIMEOUT_MS,
+      })
+      const rows = parseParks(xml, ['ID', 'AVAILABLECAR', 'AVAILABLEMOTOR'])
+      return toSpaces(rows.map(toSpace).filter(Boolean), parseUpdateTime(xml))
     },
   },
 ]
@@ -149,11 +150,12 @@ const TREND_SAVE_MS = 4 * 60 * 1000
 // 伺服器醒著時，每隔這麼久在背景抓一次剩餘車位，就算沒人查詢也能累積變化
 export const TREND_POLL_MS = 5 * 60 * 1000
 
-// ---- 資料沒有更新：整個城市的剩餘車位超過這麼久完全沒變，就當作資料來源停止更新 ----
+// ---- 資料有沒有在更新：沒有確定在更新的車位數不顯示，才不會把舊數字當成即時的 ----
 // 新北市的即時車位資料曾經停在同一份（網頁寫每 3 分鐘更新），數字一直不變，卡片上卻像是即時的
-// 幾百座停車場，平常幾分鐘內就會有變動，半夜車少也很少整整 30 分鐘都沒變
-// 這時不顯示車位數（當作沒有即時資料），並在回覆前面說明；資料恢復變動後馬上照常顯示
-// 只存在記憶體：伺服器剛啟動時不知道之前多久沒變，要等滿 30 分鐘才判斷得出來
+// - 臺北市的資料寫了更新時間，直接看它多舊，伺服器一啟動就判斷得出來
+// - 新北市的資料沒有時間，只能看內容有沒有變：伺服器啟動後，看到內容變動過才算有在更新
+// 不管哪個城市，整個城市超過這麼久沒有更新就當作停止更新；恢復更新後馬上照常顯示
+// （幾百座停車場平常幾分鐘內就會有變動，半夜車少也很少整整 30 分鐘都沒變）
 export const FROZEN_MS = 30 * 60 * 1000
 
 // 兩份剩餘車位是不是完全一樣
@@ -166,9 +168,14 @@ const sameSpaces = (a, b) => {
   return true
 }
 
-// 剩餘車位是不是已經很久沒變（spaces.changedAt 是內容最近一次變動的時間）
-export const isFrozen = (spaces) => {
-  return Boolean(spaces.at && spaces.changedAt && spaces.at - spaces.changedAt >= FROZEN_MS)
+// 資料最近一次更新的時間：資料本身寫的時間，沒有的話用內容最近一次變動的時間
+const updatedAt = (spaces) => spaces.dataAt ?? spaces.changedAt ?? spaces.at
+
+// 'fresh' 有在更新；'frozen' 停止更新；'checking' 還不知道（剛啟動，還沒看到內容變動）
+// changedAt 是內容最近一次變動的時間（第一次抓到時是抓取時間）；changed 是啟動後內容有沒有變動過
+export const freshnessOf = ({ at, dataAt, changedAt, changed }) => {
+  if (at - Math.min(dataAt ?? at, changedAt) >= FROZEN_MS) return 'frozen'
+  return dataAt || changed ? 'fresh' : 'checking'
 }
 
 for (const city of cities) {
@@ -179,10 +186,13 @@ for (const city of cities) {
   city.loadSpaces = cached(
     async () => {
       const spaces = await city.fetchSpaces()
-      spaces.changedAt = latest && sameSpaces(latest, spaces) ? latest.changedAt : spaces.at
+      const same = latest !== null && sameSpaces(latest, spaces)
+      spaces.changedAt = same ? latest.changedAt : spaces.at
+      spaces.changed = same ? latest.changed : latest !== null
+      spaces.freshness = freshnessOf(spaces)
       latest = spaces
-      // GET /health 顯示「沒有更新」
-      recordUnchanged(label, isFrozen(spaces) ? spaces.changedAt : null)
+      // GET /health 顯示「沒有更新」或「確認中」
+      recordFreshness(label, spaces.freshness, Math.min(updatedAt(spaces), spaces.changedAt))
       const last = city.history.at(-1)
       if (!last || spaces.at - last.at >= TREND_SAVE_MS) {
         city.history.push(spaces)
@@ -228,24 +238,24 @@ export const loadCity = async (city, vehicle) => {
       return { at: null, byId: new Map() }
     }),
   ])
-  // 資料很久沒更新時，不顯示車位數；frozenCity 讓卡片與回覆前面說明是哪個城市的資料
+  // 不確定有沒有在更新的資料不顯示車位數；hiddenSpaces 讓卡片與回覆前面說明是哪個城市、什麼原因
   // （本來就沒有即時車位的停車場，例如新北市的機車位，照樣顯示「沒有提供即時車位」）
-  const frozen = isFrozen(spaces)
-  const past = spaces.at && !frozen ? pastSpaces(city, spaces.at) : null
+  const isLive = spaces.freshness === 'fresh'
+  const past = isLive ? pastSpaces(city, spaces.at) : null
   const minutes = past ? Math.round((spaces.at - past.at) / 60000) : 0
   const totalOf = (place) => (vehicle === 'motor' ? place.totalMotor : place.totalCar)
   return places
     .filter((place) => totalOf(place) > 0)
     .map((place) => {
       const live = spaces.byId.get(place.id)?.[vehicle] ?? null
-      const hidden = frozen && live !== null
-      const available = hidden ? null : live
+      const available = isLive ? live : null
       return {
         ...place,
         available,
         total: totalOf(place),
-        spacesAt: spaces.at,
-        frozenCity: hidden ? city.name : null,
+        spacesAt: updatedAt(spaces),
+        hiddenSpaces:
+          live !== null && !isLive ? { city: city.name, reason: spaces.freshness } : null,
         trend: past
           ? spacesTrend(available, past.byId.get(place.id)?.[vehicle], totalOf(place), minutes)
           : null,

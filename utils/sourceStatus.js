@@ -7,7 +7,13 @@ const MAX_MESSAGE = 200
 
 const entry = (name) => {
   if (!sources.has(name)) {
-    sources.set(name, { lastSuccess: null, lastError: null, failed: false, unchangedSince: null })
+    sources.set(name, {
+      lastSuccess: null,
+      lastError: null,
+      failed: false,
+      freshness: 'fresh',
+      since: null,
+    })
   }
   return sources.get(name)
 }
@@ -27,9 +33,10 @@ export const recordFailure = (name, error, at = Date.now()) => {
   Object.assign(entry(name), { lastError: { at, message }, failed: true })
 }
 
-// 抓得到、但內容很久沒有變動（資料來源可能停止更新）：since 是內容最近一次變動的時間，恢復變動時傳 null
-export const recordUnchanged = (name, since) => {
-  entry(name).unchangedSince = since
+// 抓得到的資料有沒有在更新：freshness 是 'fresh'（有）、'frozen'（停止更新）或 'checking'（還在確認），
+// since 是資料最近一次更新的時間（見 sources/parkingOpenData.js；沒有呼叫的資料來源當作有在更新）
+export const recordFreshness = (name, freshness, since) => {
+  Object.assign(entry(name), { freshness, since })
 }
 
 // 臺灣時間，例如「2026-12-22 14:30:05」（臺灣沒有夏令時間，固定是 UTC+8）
@@ -39,24 +46,25 @@ export const taipeiTime = (at) => {
 
 // 每個資料來源的狀態：
 // state 是「正常」（最近一次抓取成功）、「抓不到」（最近一次失敗）、「還沒抓過」，
-// 或「沒有更新」（抓得到，但內容很久沒變，例如新北市的剩餘車位停在同一份）
+// 「沒有更新」（抓得到，但資料停在舊的）或「確認中」（剛啟動，還不知道資料有沒有在更新）
 // lastSuccess 是最近一次成功的時間；lastError 是最近一次失敗的時間與原因（沒有失敗過就沒有這個欄位）
-// unchangedSince 是「沒有更新」時，內容最近一次變動的時間（伺服器啟動後才開始記，最早就是啟動的時間）
-const stateOf = ({ lastSuccess, failed, unchangedSince }) => {
+// unchangedSince 是「沒有更新」時，資料最近一次更新的時間（資料沒有寫時間的，最早就是伺服器啟動的時間）
+const FRESHNESS_STATES = { fresh: '正常', frozen: '沒有更新', checking: '確認中' }
+const stateOf = ({ lastSuccess, failed, freshness }) => {
   if (failed) return '抓不到'
   if (lastSuccess === null) return '還沒抓過'
-  return unchangedSince === null ? '正常' : '沒有更新'
+  return FRESHNESS_STATES[freshness]
 }
 export const sourceStatus = () => {
   return Object.fromEntries(
     [...sources].map(([name, source]) => {
-      const { lastSuccess, lastError, unchangedSince } = source
+      const { lastSuccess, lastError, freshness, since } = source
       return [
         name,
         {
           state: stateOf(source),
           lastSuccess: lastSuccess === null ? null : taipeiTime(lastSuccess),
-          ...(unchangedSince === null ? {} : { unchangedSince: taipeiTime(unchangedSince) }),
+          ...(freshness === 'frozen' ? { unchangedSince: taipeiTime(since) } : {}),
           ...(lastError
             ? { lastError: { at: taipeiTime(lastError.at), message: lastError.message } }
             : {}),

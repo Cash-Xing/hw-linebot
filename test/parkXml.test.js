@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseEntrances, parseParks } from '../utils/parkXml.js'
+import { parseEntrances, parseParks, parseUpdateTime } from '../utils/parkXml.js'
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <DATA>
@@ -22,6 +22,18 @@ test('只抓需要的欄位，並還原特殊字元', () => {
     { ID: 'TPE0001', NAME: 'A&B 停車場', TOTALCAR: '17' },
     { ID: 'TPE0002', NAME: '第二座 A' },
   ])
+})
+
+test('更新時間：CST 是臺灣時間；沒有或看不懂時是 null', () => {
+  assert.equal(parseUpdateTime(xml), Date.UTC(2026, 11, 21, 15, 30, 0))
+  // 臺灣的凌晨是 UTC 的前一天
+  assert.equal(
+    parseUpdateTime('<UPDATETIME>Fri Jan 1 00:05:09 CST 2027</UPDATETIME>'),
+    Date.UTC(2026, 11, 31, 16, 5, 9),
+  )
+  assert.equal(parseUpdateTime('<DATA></DATA>'), null)
+  assert.equal(parseUpdateTime('<UPDATETIME>2026-12-21 23:30:00</UPDATETIME>'), null)
+  assert.equal(parseUpdateTime('<UPDATETIME>Mon Foo 21 23:30:00 CST 2026</UPDATETIME>'), null)
 })
 
 test('入口座標：最近的入口在 300 公尺內才採用，只留 1.5 公里內的入口', () => {

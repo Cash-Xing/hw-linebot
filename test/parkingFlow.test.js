@@ -10,6 +10,7 @@ import {
   fakeEvent,
   ntpcPages,
   offset,
+  skipMinute,
   taipeiXml,
   toTwd97,
 } from './helpers/fakeApis.js'
@@ -73,14 +74,20 @@ const NTPC_PARKS = [
   },
 ]
 const NTPC_SPACES = [{ ID: 'N4', AVAILABLECAR: '5', AVAILABLEMOTOR: '-9' }]
+// 新北市的車位看到數字變動過才會顯示，所以第一次抓到的先給不同的數字
+let ntpcSpaces = [{ ID: 'N4', AVAILABLECAR: '6', AVAILABLEMOTOR: '-9' }]
 
 const requests = fakeApis({
   TCMSV_alldesc: () => taipeiXml(TAIPEI_PARKS),
   TCMSV_allavailable: () => taipeiXml(TAIPEI_SPACES),
   'b1464ef0-9c7c-4a6f-abf7-6bdf32847e68': ntpcPages(NTPC_PARKS),
-  'e09b35a5-a738-48cc-b0f5-570b67ad9c78': ntpcPages(NTPC_SPACES),
+  'e09b35a5-a738-48cc-b0f5-570b67ad9c78': (options) => ntpcPages(ntpcSpaces)(options),
 })
 const { default: commandParking } = await import('../commands/parking.js')
+const { prefetchParking } = await import('../sources/parkingOpenData.js')
+await prefetchParking()
+ntpcSpaces = NTPC_SPACES
+skipMinute()
 
 const NAMES = ['忠孝停車場', '華山停車場', '市民停車場', '板橋停車場', '休息停車場', '遠方停車場']
 const query = async (extra = {}) => {

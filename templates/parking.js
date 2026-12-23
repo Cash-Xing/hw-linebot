@@ -75,11 +75,15 @@ const row = (label, text) => {
 }
 
 // 剩餘車位用大字；剩餘比總車位多（資料有誤）時不顯示總車位，避免看起來矛盾
+const HIDDEN_SPACES = {
+  frozen: '即時車位資料沒有更新，先不顯示',
+  checking: '還在確認即時車位資料有沒有更新，先不顯示',
+}
 const spacesBlock = (value, status, kind) => {
   if (value.available === null || value.available === undefined) {
     const total = Number(value.total) > 0 ? `共 ${value.total} 格・` : ''
-    // frozenCity：有即時車位，但整個城市的資料很久沒變，可能停止更新（sources/parkingOpenData.js）
-    const reason = value.frozenCity ? '即時車位資料沒有更新，先不顯示' : KINDS[kind].noSpaces
+    // hiddenSpaces：有即時車位，但不確定整個城市的資料有沒有在更新（sources/parkingOpenData.js）
+    const reason = HIDDEN_SPACES[value.hiddenSpaces?.reason] ?? KINDS[kind].noSpaces
     return {
       type: 'text',
       text: `${total}${reason}`,
