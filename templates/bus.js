@@ -193,6 +193,8 @@ export default (value, { location, etaAt }) => {
       type: 'box',
       layout: 'vertical',
       paddingAll: '16px',
+      paddingTop: '12px',
+      paddingBottom: '6px',
       contents: [
         scaledText(value.name, { weight: 'bold', size: 'xl', color: '#212121' }),
         // 地址有方向（例如「(向西)」），用來分辨馬路兩邊同名的站牌
@@ -208,11 +210,11 @@ export default (value, { location, etaAt }) => {
               }),
             ]
           : []),
-        panel(THEME, buses, { margin: 'md', spacing: 'md', paddingAll: '8px' }),
+        panel(THEME, buses, { margin: 'md', spacing: 'sm', paddingAll: '6px' }),
         scaledText(`到站時間更新於 ${formatTime(etaAt)}`, {
           size: 'sm',
           color: GRAY,
-          margin: 'lg',
+          margin: 'md',
         }),
         ...(value.source === 'tdx' ? [tdxCredit()] : []),
       ],

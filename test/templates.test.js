@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import templateBus from '../templates/bus.js'
 import templateParking from '../templates/parking.js'
+import templateRoute from '../templates/route.js'
 import { parseRefresh } from '../utils/refresh.js'
 
 const location = { latitude: 25.0478, longitude: 121.517, city: 'Taipei' }
@@ -103,6 +104,30 @@ test('公車站牌：沒有班次的路線只顯示原因，沒有提示與「�
   const all = texts(card).join()
   assert.match(all, /末班已過/)
   assert.doesNotMatch(all, /看車子到哪了|趕不上|不用急/)
+})
+
+test('路線詳細：車子還在沒有列出來的站時說清楚', () => {
+  const params = { area: 'tpe', route: '10001', dir: '0', stop: '3072' }
+  const textOf = (rows) => {
+    const value = {
+      route: '307',
+      destination: '撫遠街',
+      headline: '',
+      at: 0,
+      hiddenBefore: 4,
+      rows,
+    }
+    return texts(templateRoute(value, params)).join()
+  }
+  const before = { name: '西門', eta: '10 分鐘', seconds: 600 }
+  const here = { name: '台北車站', eta: '12 分鐘', seconds: 720, isCurrent: true }
+  // 後面那一站的車已經過站了，不算
+  const after = { name: '善導寺', eta: '1 分鐘', seconds: 60, isAfter: true, hasBus: true }
+  assert.match(textOf([before, here, after]), /車子還在更前面（前面還有 4 站）/)
+  // 車子在列出來的站，或沒有車在路上：只說前面還有幾站
+  assert.match(textOf([{ ...before, hasBus: true }, here]), /⋯ 前面還有 4 站/)
+  const idle = { name: '台北車站', eta: '末班已過', status: '末班已過', isCurrent: true }
+  assert.match(textOf([idle]), /⋯ 前面還有 4 站/)
 })
 
 const place = (extra = {}) => ({

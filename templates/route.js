@@ -40,7 +40,17 @@ export default (value, params) => {
   const title = [value.route, value.destination ? `往 ${value.destination}` : ''].join(' ').trim()
   const rows = value.rows.map(stopRow)
   if (value.hiddenBefore > 0) {
-    rows.unshift(scaledText(`⋯ 前面還有 ${value.hiddenBefore} 站`, { size: 'sm', color: GRAY }))
+    // 車子還在沒有列出來的站：說清楚，不然使用者會一直找 🚌
+    const isRunning = value.rows.some((row) => row.isCurrent && row.eta && !row.status)
+    const isBusShown = value.rows.some((row) => row.hasBus && !row.isAfter)
+    rows.unshift(
+      isRunning && !isBusShown
+        ? scaledText(`🚌 車子還在更前面（前面還有 ${value.hiddenBefore} 站）`, {
+            size: 'md',
+            color: '#212121',
+          })
+        : scaledText(`⋯ 前面還有 ${value.hiddenBefore} 站`, { size: 'sm', color: GRAY }),
+    )
   }
 
   return {
@@ -50,6 +60,8 @@ export default (value, params) => {
       type: 'box',
       layout: 'vertical',
       paddingAll: '16px',
+      paddingTop: '12px',
+      paddingBottom: '6px',
       contents: [
         scaledText(value.headline, { weight: 'bold', size: 'lg', color: '#212121' }),
         // 首末班時間（只有雙北的路線有）
@@ -68,7 +80,7 @@ export default (value, params) => {
             ]
           : []),
         panel(THEME, rows, { margin: 'md', spacing: 'xs', paddingAll: '8px' }),
-        scaledText('🚌 是公車正在開往的站', { size: 'sm', color: GRAY, margin: 'lg' }),
+        scaledText('🚌 是公車正在開往的站', { size: 'sm', color: GRAY, margin: 'md' }),
         scaledText(`到站時間更新於 ${formatTime(value.at)}`, {
           size: 'sm',
           color: GRAY,

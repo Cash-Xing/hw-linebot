@@ -18,6 +18,7 @@ import {
   skipMinute,
   useTdx,
 } from './helpers/fakeApis.js'
+import { parseRefresh } from '../utils/refresh.js'
 
 const TDX_CREDIT = '資料來源：交通部 TDX 平臺'
 const TAICHUNG = { latitude: 24.137, longitude: 120.6869, city: 'Taichung' }
@@ -200,6 +201,14 @@ const run = async (command, query) => {
   assert.equal(event.replies.length, 1, '只回覆一次')
   return event.replies[0]
 }
+// 卡片裡所有的按鈕
+const cardButtons = (node) => {
+  if (!node || typeof node !== 'object') return []
+  return [
+    ...(node.type === 'button' ? [node.action] : []),
+    ...Object.values(node).flatMap(cardButtons),
+  ]
+}
 const tdxCalls = (path) => requests.filter((url) => url.includes(path)).length
 
 // 在朝馬旁邊查（離臺中車站 1 公里以上）
@@ -241,8 +250,12 @@ test('臺中市：查 TDX 的站牌與到站時間，同一站的站位併成一
   // 同一站（ST1）的兩個站位，加上 30 公尺外同名的站（ST4）
   assert.match(
     allText(station),
-    /300[\s\S]*往 新民高中[\s\S]*2 分[\s\S]*35[\s\S]*往 舊社[\s\S]*7 分[\s\S]*18[\s\S]*往 臺中車站[\s\S]*尚未發車/,
+    /300[\s\S]*往 新民高中[\s\S]*2 分[\s\S]*35[\s\S]*往 舊社[\s\S]*7 分/,
   )
+  // 卡片只列 2 筆，第三條路線按「看全部 3 條路線」才看得到
+  const allRoutes = cardButtons(station).find((action) => action.label === '看全部 3 條路線')
+  const [, whole] = await run(commandBus, parseRefresh(allRoutes.data).location)
+  assert.match(allText(cardsOf(whole)[0]), /300[\s\S]*35[\s\S]*18[\s\S]*往 臺中車站[\s\S]*尚未發車/)
   // 返程往起點站
   assert.match(allText(square), /35[\s\S]*往 干城[\s\S]*末班已過/)
   assert.ok(allText(station).includes(TDX_CREDIT))

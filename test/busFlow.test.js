@@ -17,7 +17,7 @@ import {
 import { parseRefresh } from '../utils/refresh.js'
 
 // 臺北市：307（板橋 ⇄ 撫遠街）、299、紅25，以及停市政府（2 公里外）的 601～607
-// 市政府有 7 條路線：卡片只列 3 筆，「看全部路線」全部列出
+// 市政府有 7 條路線：卡片只列 2 筆，「看全部路線」全部列出
 const CITY_HALL = [1, 2, 3, 4, 5, 6, 7]
 const times = { goFirstBusTime: '0500', goLastBusTime: '2300' }
 const TAIPEI_ROUTES = [
@@ -165,17 +165,17 @@ test('看全部路線：只列出那一個站牌', async () => {
   assert.equal(cardsOf(cards).length, 1)
 })
 
-test('擴大範圍：說明查詢範圍；路線多的站牌只列 3 筆，附上「看全部路線」', async () => {
+test('擴大範圍：說明查詢範圍；路線多的站牌只列 2 筆，附上「看全部路線」', async () => {
   const reply = await run(commandBus, { ...CENTER, city: 'Taipei', radius: 3, more: true })
   const [note, cards] = reply
   assert.equal(note, '查詢範圍：附近 3 公里內')
   const hall = cardsOf(cards).find((card) => allText(card).includes('市政府'))
-  assert.match(allText(hall), /601[\s\S]*603/)
-  assert.doesNotMatch(allText(hall), /604/)
+  assert.match(allText(hall), /601[\s\S]*602/)
+  assert.doesNotMatch(allText(hall), /603/)
   assert.ok(allText(hall).includes('看全部 7 條路線'))
 })
 
-test('看全部路線：路線多時全部列出，不只 3 筆', async () => {
+test('看全部路線：路線多時全部列出，不只 2 筆', async () => {
   const reply = await run(commandBus, { ...CENTER, city: 'Taipei', radius: 3, stop: 'L7' })
   const [note, cards] = reply
   assert.equal(note, '「市政府」的全部路線（共 7 條）')

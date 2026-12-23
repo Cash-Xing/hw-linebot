@@ -26,13 +26,13 @@ import { hasCityRoute, suggestRoutes } from '../sources/busRoutes.js'
 // 只顯示這個距離內的站牌；查不到時可以擴大到 EXPAND_KM
 const NEARBY_KM = 1
 const EXPAND_KM = 3
-// 一次只列 3 個站牌、每個站牌 3 班車，長輩比較容易看懂；其他的按「看更多站牌」「看全部路線」
+// 一次只列 3 個站牌、每個站牌 2 班車，長輩比較容易看懂，手機一個畫面也大致放得下；其他的按「看更多站牌」「看全部路線」
 const SHOW_STOPS = 3
 const MORE_STOPS = 5
 // 先看最近的這幾個站牌的到站時間，有班車在路上的排前面，再取前 SHOW_STOPS（或 MORE_STOPS）個
 // （雙北的到站資料本來就是整個城市一起抓；TDX 一次最多查 60 個站位，10 個站牌仍然是 1 次呼叫）
 const POOL_STOPS = 10
-const SHOW_BUSES = 3
+const SHOW_BUSES = 2
 // 「看全部路線」最多列出這麼多筆（一張卡片的資料上限是 30 KB，排法比較精簡，見 templates/bus.js 的 compactRow）
 const MAX_ALL_BUSES = 30
 
