@@ -63,6 +63,15 @@ test('指定路線的按鈕資料：路線名稱統一寫法，格式不對就�
   assert.equal(parseRefresh('action=line&lat=25&lng=121&line=307莒光').location.route, '307莒光')
 })
 
+test('看更多站牌：只有公車的按鈕會帶著', () => {
+  const query = { latitude: 25.0478, longitude: 121.517, more: true }
+  assert.equal(parseRefresh(refreshAction('bus', query, '看更多').data).location.more, true)
+  assert.equal(
+    parseRefresh(refreshAction('parking', query, '看更多').data).location.more,
+    undefined,
+  )
+})
+
 test('路線詳細的按鈕資料', () => {
   const params = {
     area: 'InterCity',

@@ -1,10 +1,11 @@
 import { formatTime } from '../utils/format.js'
 import { routeAction } from '../utils/refresh.js'
-import { etaPill } from './bus.js'
+import { bigButton, etaPill } from './bus.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, panel, THEMES } from './theme.js'
+import { cardHeader, panel, scaledText, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
+const GRAY = '#616161'
 
 // 路線詳細：使用者所在的站之前的幾站與之後的幾站，標出公車的位置
 // value 是 { route, destination, headline, rows, hiddenBefore, at, source }
@@ -15,21 +16,21 @@ const stopRow = (row) => {
     layout: 'horizontal',
     spacing: 'sm',
     alignItems: 'center',
-    paddingAll: '4px',
+    paddingAll: '6px',
     cornerRadius: 'md',
-    ...(row.isCurrent ? { backgroundColor: '#FFFFFF' } : {}),
+    // 使用者所在的站：白底加框，一眼就找得到
+    ...(row.isCurrent
+      ? { backgroundColor: '#FFFFFF', borderWidth: '2px', borderColor: THEME.strong }
+      : {}),
     contents: [
       // 公車正在開往這一站
-      { type: 'text', text: row.hasBus ? '🚌' : '・', size: 'sm', flex: 0, color: '#BBBBBB' },
-      {
-        type: 'text',
-        text: row.isCurrent ? `${row.name}（你在這站）` : row.name,
-        size: 'sm',
+      scaledText(row.hasBus ? '🚌' : '・', { size: 'md', flex: 0, color: GRAY, wrap: false }),
+      scaledText(row.isCurrent ? `${row.name}（你在這站）` : row.name, {
+        size: 'md',
         flex: 1,
-        wrap: true,
         weight: row.isCurrent ? 'bold' : 'regular',
-        color: row.isAfter ? '#AAAAAA' : '#333333',
-      },
+        color: row.isAfter ? GRAY : '#212121',
+      }),
       ...(row.eta ? [etaPill(row)] : []),
     ],
   }
@@ -39,64 +40,47 @@ export default (value, params) => {
   const title = [value.route, value.destination ? `往 ${value.destination}` : ''].join(' ').trim()
   const rows = value.rows.map(stopRow)
   if (value.hiddenBefore > 0) {
-    rows.unshift({
-      type: 'text',
-      text: `⋯ 前面還有 ${value.hiddenBefore} 站`,
-      size: 'xxs',
-      color: '#AAAAAA',
-    })
+    rows.unshift(scaledText(`⋯ 前面還有 ${value.hiddenBefore} 站`, { size: 'sm', color: GRAY }))
   }
 
   return {
     type: 'bubble',
-    header: cardHeader(THEME, title, '路線詳細'),
+    header: cardHeader(THEME, title, '車子到哪了', null, { large: true }),
     body: {
       type: 'box',
       layout: 'vertical',
+      paddingAll: '16px',
       contents: [
-        { type: 'text', text: value.headline, weight: 'bold', size: 'md', wrap: true },
+        scaledText(value.headline, { weight: 'bold', size: 'lg', color: '#212121' }),
         // 首末班時間（只有雙北的路線有）
         ...(value.times
           ? [
-              {
-                type: 'text',
-                text: [
+              scaledText(
+                [
                   value.times.first ? `首班 ${value.times.first}` : '',
                   value.times.last ? `末班 ${value.times.last}` : '',
                 ]
                   .filter(Boolean)
                   .join('・')
                   .concat(`（${value.times.label}）`),
-                size: 'xs',
-                color: '#888888',
-                margin: 'sm',
-              },
+                { size: 'sm', color: GRAY, margin: 'sm' },
+              ),
             ]
           : []),
         panel(THEME, rows, { margin: 'md', spacing: 'xs', paddingAll: '8px' }),
-        {
-          type: 'text',
-          text: `到站時間更新於 ${formatTime(value.at)}・🚌 是公車正在開往的站`,
-          size: 'xxs',
-          color: '#aaaaaa',
-          margin: 'lg',
-          wrap: true,
-        },
+        scaledText('🚌 是公車正在開往的站', { size: 'sm', color: GRAY, margin: 'lg' }),
+        scaledText(`到站時間更新於 ${formatTime(value.at)}`, {
+          size: 'sm',
+          color: GRAY,
+          margin: 'sm',
+        }),
         ...(value.source === 'tdx' ? [tdxCredit()] : []),
       ],
     },
     footer: {
       type: 'box',
       layout: 'vertical',
-      contents: [
-        {
-          type: 'button',
-          style: 'primary',
-          color: THEME.main,
-          height: 'sm',
-          action: routeAction(params, `重新整理 ${title}`, '重新整理'),
-        },
-      ],
+      contents: [bigButton(routeAction(params, `重新整理 ${title}`, '再查一次'), true)],
     },
   }
 }

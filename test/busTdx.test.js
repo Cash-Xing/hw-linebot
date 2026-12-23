@@ -246,7 +246,7 @@ test('臺中市：查 TDX 的站牌與到站時間，同一站的站位併成一
   // 返程往起點站
   assert.match(allText(square), /35[\s\S]*往 干城[\s\S]*末班已過/)
   assert.ok(allText(station).includes(TDX_CREDIT))
-  assert.match(reply.altText, /^附近公車：臺中車站：300 5 分；臺中車站：300 2 分、35 7 分；/)
+  assert.match(reply.altText, /^附近公車：臺中車站：300 5 分鐘；臺中車站：300 2 分鐘、35 7 分鐘；/)
 })
 
 test('臺中市指定路線：只列出經過的站牌，是市區公車就不查公路客運', async () => {

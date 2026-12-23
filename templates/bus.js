@@ -1,69 +1,150 @@
 import { formatDistanceWalk, formatTime } from '../utils/format.js'
+import { hintOf } from '../utils/busPosition.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, panel, THEMES } from './theme.js'
+import { cardHeader, panel, scaledText, THEMES } from './theme.js'
 
+// 公車的卡片（這裡與 route.js）以長輩看得清楚為主：字大、顏色深、按鈕大、一次不列太多
 const THEME = THEMES.bus
+const GRAY = '#616161'
 
 // 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）；
-// 沒有班次的路線（尚未發車、末班已過等）用淺灰色，和在路上的班次區分
+// 沒有班次的路線（尚未發車、末班已過等）底色淡一點、字不加粗，和在路上的班次區分
 const etaStyle = (bus) => {
-  if (bus.status) return { color: '#9E9E9E', background: '#F5F5F5' }
+  if (bus.status) return { color: GRAY, background: '#F5F5F5' }
   const { seconds } = bus
   if (seconds < 60) return { color: '#C62828', background: '#FDECEA' }
-  if (seconds <= 5 * 60) return { color: '#B26A00', background: '#FFF4E0' }
-  return { color: '#616161', background: '#EEEEEE' }
+  if (seconds <= 5 * 60) return { color: '#8A5000', background: '#FFF4E0' }
+  return { color: '#424242', background: '#EEEEEE' }
 }
 
-export const etaPill = (bus) => {
+export const etaPill = (bus, size = 'sm') => {
   const { color, background } = etaStyle(bus)
+  const weight = bus.status ? 'regular' : 'bold'
   return {
     type: 'box',
     layout: 'vertical',
     flex: 0,
     backgroundColor: background,
     cornerRadius: 'xxl',
-    paddingStart: '8px',
-    paddingEnd: '8px',
+    paddingStart: '10px',
+    paddingEnd: '10px',
     paddingTop: '2px',
     paddingBottom: '2px',
-    contents: [{ type: 'text', text: bus.eta, color, size: 'xs', weight: 'bold', align: 'center' }],
+    contents: [scaledText(bus.eta, { color, size, weight, align: 'center', wrap: false })],
   }
 }
 
-// 點一下可以看這條路線的詳細（車子現在在哪、還有幾站）
-const busRow = (bus) => {
+// 卡片最下面的大按鈕；字體設定很大、放不下時自動縮小
+export const bigButton = (action, primary = false) => {
+  return {
+    type: 'button',
+    style: primary ? 'primary' : 'secondary',
+    ...(primary ? { color: THEME.strong } : {}),
+    height: 'md',
+    scaling: true,
+    adjustMode: 'shrink-to-fit',
+    action,
+  }
+}
+
+// 看起來像按鈕的一行字（整列都可以點，這裡只是讓人知道可以點）
+const trackHint = () => {
+  return {
+    type: 'box',
+    layout: 'vertical',
+    margin: 'sm',
+    paddingAll: '6px',
+    cornerRadius: 'md',
+    borderWidth: '1px',
+    borderColor: THEME.strong,
+    contents: [
+      scaledText('看車子到哪了', {
+        size: 'md',
+        weight: 'bold',
+        color: THEME.strong,
+        align: 'center',
+      }),
+    ],
+  }
+}
+
+const trackAction = (bus) => {
+  return bus.detail
+    ? { action: routeAction(bus.detail, `查看 ${bus.route} ${bus.destination}`.trim()) }
+    : {}
+}
+// 在路上的路線用主題色，沒有班次的路線用灰色
+const routeColor = (bus) => (bus.status ? GRAY : THEME.strong)
+
+// 「看全部路線」的一列：筆數多，為了不超過一張卡片 30 KB 的上限，不放白話提示與「看車子到哪了」
+const compactRow = (bus) => {
   return {
     type: 'box',
     layout: 'horizontal',
-    spacing: 'sm',
     alignItems: 'center',
-    ...(bus.detail
-      ? {
-          action: routeAction(bus.detail, `查看 ${bus.route} ${bus.destination}`.trim()),
-        }
-      : {}),
+    ...trackAction(bus),
     contents: [
       {
-        type: 'text',
-        text: bus.route,
-        weight: 'bold',
-        size: 'sm',
-        flex: 3,
-        wrap: true,
-        // 在路上的路線用主題色，沒有班次的路線文字淡一點
-        color: bus.status ? '#9E9E9E' : THEME.main,
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          scaledText(bus.route, { weight: 'bold', size: 'lg', color: routeColor(bus) }),
+          scaledText(bus.destination || '方向未提供'),
+        ],
+      },
+      etaPill(bus, 'md'),
+    ],
+  }
+}
+
+// 一班車兩行：路線與到站時間；往哪裡與白話提示。點一下可以看這條路線的詳細（車子現在在哪、還有幾站）
+const busRow = (bus, value) => {
+  return {
+    type: 'box',
+    layout: 'vertical',
+    backgroundColor: '#FFFFFF',
+    cornerRadius: 'md',
+    paddingAll: '10px',
+    ...trackAction(bus),
+    contents: [
+      {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        alignItems: 'center',
+        contents: [
+          scaledText(bus.route, {
+            weight: 'bold',
+            size: 'xl',
+            flex: 1,
+            color: routeColor(bus),
+          }),
+          etaPill(bus, bus.status ? 'md' : 'xl'),
+        ],
       },
       {
-        type: 'text',
-        text: bus.destination || '方向未提供',
-        color: bus.status ? '#AAAAAA' : '#666666',
-        size: 'sm',
-        flex: 5,
-        wrap: true,
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        margin: 'sm',
+        contents: [
+          scaledText(bus.destination || '方向未提供', { size: 'md', flex: 1, color: '#424242' }),
+          ...(bus.status
+            ? []
+            : [
+                scaledText(hintOf(bus.seconds, value.distance), {
+                  size: 'md',
+                  flex: 0,
+                  color: etaStyle(bus).color,
+                  wrap: false,
+                }),
+              ]),
+        ],
       },
-      etaPill(bus),
+      // 沒有班次的路線沒有車可以看
+      ...(bus.detail && !bus.status ? [trackHint()] : []),
     ],
   }
 }
@@ -84,107 +165,87 @@ const shareText = (value) => {
 const allRoutesButton = (value, location) => {
   if (!value.hidden || !value.key || location.stop || location.route) return []
   return [
-    {
-      type: 'button',
-      style: 'link',
-      height: 'sm',
-      margin: 'sm',
-      color: THEME.main,
-      action: refreshAction(
+    bigButton(
+      refreshAction(
         'bus',
         { ...location, stop: value.key },
         `看「${value.name}」的全部路線`,
         `看全部 ${value.routeCount} 條路線`,
       ),
-    },
+    ),
   ]
 }
 
-// location 是使用者查詢的位置，給「重新整理」重新查詢用；etaAt 是到站資料的時間（第一次看到這份內容的時間）
+// location 是使用者查詢的位置，給「再查一次」重新查詢用；etaAt 是到站資料的時間（第一次看到這份內容的時間）
 export default (value, { location, etaAt }) => {
-  const subtitle = [value.address, value.count > 0 ? `共 ${value.count} 班車在路上` : '']
-    .filter(Boolean)
-    .join('・')
-
+  const isCompact = Boolean(location.stop)
   const buses =
     value.buses.length > 0
-      ? value.buses.map((bus) => busRow(bus))
-      : [
-          {
-            type: 'text',
-            text: '目前沒有這個站牌的到站資訊',
-            color: '#aaaaaa',
-            size: 'sm',
-            wrap: true,
-          },
-        ]
+      ? value.buses.map((bus) => (isCompact ? compactRow(bus) : busRow(bus, value)))
+      : [scaledText('目前沒有這個站牌的到站資訊', { color: GRAY, size: 'md' })]
 
   return {
     type: 'bubble',
-    header: cardHeader(THEME, '公車站牌', formatDistanceWalk(value.distance), shareText(value)),
+    header: cardHeader(THEME, '公車站牌', formatDistanceWalk(value.distance), shareText(value), {
+      large: true,
+    }),
     body: {
       type: 'box',
       layout: 'vertical',
+      paddingAll: '16px',
       contents: [
-        {
-          type: 'text',
-          text: value.name,
-          weight: 'bold',
-          size: 'lg',
-          wrap: true,
-          color: '#212121',
-        },
-        ...(subtitle
+        scaledText(value.name, { weight: 'bold', size: 'xl', color: '#212121' }),
+        // 地址有方向（例如「(向西)」），用來分辨馬路兩邊同名的站牌
+        ...(value.address
+          ? [scaledText(value.address, { color: GRAY, size: 'sm', margin: 'sm' })]
+          : []),
+        ...(isCompact && value.buses.length > 0
           ? [
-              {
-                type: 'text',
-                text: subtitle,
-                color: '#888888',
-                size: 'xs',
-                margin: 'sm',
-                wrap: true,
-              },
+              scaledText('點一下路線，看車子到哪了', {
+                color: THEME.strong,
+                size: 'md',
+                margin: 'md',
+              }),
             ]
           : []),
-        panel(THEME, buses, { margin: 'md', spacing: 'md' }),
-        ...allRoutesButton(value, location),
-        {
-          type: 'text',
-          // 提示可以點路線
-          text: `到站時間更新於 ${formatTime(etaAt)}${value.buses.length > 0 ? '・點路線看詳細' : ''}`,
-          size: 'xxs',
-          color: '#aaaaaa',
+        panel(THEME, buses, { margin: 'md', spacing: 'md', paddingAll: '8px' }),
+        scaledText(`到站時間更新於 ${formatTime(etaAt)}`, {
+          size: 'sm',
+          color: GRAY,
           margin: 'lg',
-        },
+        }),
         ...(value.source === 'tdx' ? [tdxCredit()] : []),
       ],
     },
+    // 兩個常用的按鈕並排，卡片才不會太高；按鈕比一般的卡片高一點，比較好按
     footer: {
       type: 'box',
-      layout: 'horizontal',
+      layout: 'vertical',
       spacing: 'sm',
       contents: [
         {
-          type: 'button',
-          style: 'secondary',
-          height: 'sm',
-          action: {
-            type: 'uri',
-            label: '站牌位置',
-            uri: `https://www.google.com/maps/search/?api=1&query=${value.lat},${value.lng}`,
-          },
+          type: 'box',
+          layout: 'horizontal',
+          spacing: 'sm',
+          contents: [
+            bigButton(
+              refreshAction(
+                'bus',
+                location,
+                location.stop ? `重新整理「${value.name}」的全部路線` : '重新整理附近公車',
+                '再查一次',
+              ),
+              true,
+            ),
+            // 直接打開步行導航，從現在的位置走到站牌
+            bigButton({
+              type: 'uri',
+              label: '帶我走過去',
+              uri: `https://www.google.com/maps/dir/?api=1&destination=${coords(value)}&travelmode=walking`,
+            }),
+          ],
         },
-        {
-          type: 'button',
-          style: 'primary',
-          color: THEME.main,
-          height: 'sm',
-          action: refreshAction(
-            'bus',
-            location,
-            location.stop ? `重新整理「${value.name}」的全部路線` : '重新整理附近公車',
-          ),
-        },
+        ...allRoutesButton(value, location),
       ],
     },
   }

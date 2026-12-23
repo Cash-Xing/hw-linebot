@@ -1,9 +1,28 @@
 // 公車到站時間的文字，以及從各站的到站時間推算公車的位置（路線詳細用）
 // 這裡都是單純的計算，沒有抓資料，方便測試
 
-// 1 分鐘內是「進站中」，其他是「N 分」
+import { walkMinutes } from './format.js'
+
+// 1 分鐘內是「進站中」，其他是「N 分鐘」
 export const etaText = (seconds) => {
-  return seconds < 60 ? '進站中' : `${Math.round(seconds / 60)} 分`
+  return seconds < 60 ? '進站中' : `${Math.round(seconds / 60)} 分鐘`
+}
+
+// 到站時間的白話提示：告訴使用者現在該做什麼，不用自己拿到站時間和走路時間比
+// 站牌在 100 公尺內當作人已經在站牌（手機定位常有幾十公尺的誤差），只看公車還有多久；
+// 比較遠時扣掉走過去的時間（和卡片標頭的「步行約 N 分鐘」用同樣的估算）
+const AT_STOP_KM = 0.1
+const SOON_SECONDS = 5 * 60
+const LATER_SECONDS = 15 * 60
+export const hintOf = (seconds, km) => {
+  if (km >= AT_STOP_KM) {
+    const spare = seconds - walkMinutes(km) * 60
+    if (spare < 0) return '可能趕不上'
+    return spare <= SOON_SECONDS ? '現在出發' : '不用急'
+  }
+  if (seconds < 60) return '準備上車'
+  if (seconds <= SOON_SECONDS) return '快到了'
+  return seconds <= LATER_SECONDS ? '再等一下' : '可以先坐一下'
 }
 
 // rows 是一條路線依序經過的站 [{ seconds 或 status }]；seconds 是到站秒數
@@ -30,7 +49,7 @@ export const headlineOf = (rows, current) => {
   // 進站中（1 分鐘內）的車算在那一站，其他的車在前一站與那一站之間
   const stops = rows[busAt].seconds < 60 ? current - busAt : current - busAt + 1
   if (here.seconds < 60) return '下一班進站中'
-  return `下一班約 ${Math.round(here.seconds / 60)} 分到，還有 ${Math.max(stops, 1)} 站`
+  return `下一班約 ${Math.round(here.seconds / 60)} 分鐘到，還有 ${Math.max(stops, 1)} 站`
 }
 
 // 今天的首末班時間，例如 { first: '05:25', last: '22:30', label: '平日' }；沒有資料時回傳 null

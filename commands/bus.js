@@ -26,12 +26,14 @@ import { hasCityRoute, suggestRoutes } from '../sources/busRoutes.js'
 // 只顯示這個距離內的站牌；查不到時可以擴大到 EXPAND_KM
 const NEARBY_KM = 1
 const EXPAND_KM = 3
-const SHOW_STOPS = 5
-// 先看最近的這幾個站牌的到站時間，有班車在路上的排前面，再取前 SHOW_STOPS 個
+// 一次只列 3 個站牌、每個站牌 3 班車，長輩比較容易看懂；其他的按「看更多站牌」「看全部路線」
+const SHOW_STOPS = 3
+const MORE_STOPS = 5
+// 先看最近的這幾個站牌的到站時間，有班車在路上的排前面，再取前 SHOW_STOPS（或 MORE_STOPS）個
 // （雙北的到站資料本來就是整個城市一起抓；TDX 一次最多查 60 個站位，10 個站牌仍然是 1 次呼叫）
 const POOL_STOPS = 10
-const SHOW_BUSES = 5
-// 「看全部路線」最多列出這麼多筆（一張卡片的資料上限是 30 KB，30 筆約 20 KB）
+const SHOW_BUSES = 3
+// 「看全部路線」最多列出這麼多筆（一張卡片的資料上限是 30 KB，排法比較精簡，見 templates/bus.js 的 compactRow）
 const MAX_ALL_BUSES = 30
 
 const routeLabel = (bus, routes) => {
@@ -406,8 +408,16 @@ const toStop = (place, etas, routeName, limit) => {
   }
 }
 
+// 還有其他站牌沒有列出來時的「看更多站牌」按鈕
+const moreStopsItem = (query) => {
+  return quickReplyItem(
+    refreshAction('bus', { ...query, more: true }, '看更多附近的公車站牌', '看更多站牌'),
+  )
+}
+
 // 站牌卡片；看全部路線、指定路線、擴大範圍時前面加一句說明
-const stopsReply = (stops, query, radius, routeName, etaAt) => {
+// hasMore 是還有其他站牌沒有列出來
+const stopsReply = (stops, query, radius, routeName, etaAt, hasMore) => {
   const cards = {
     type: 'flex',
     altText: altText(`附近${routeName ? ` ${routeName} ` : ''}公車：${summary(stops)}`),
@@ -415,6 +425,7 @@ const stopsReply = (stops, query, radius, routeName, etaAt) => {
       type: 'carousel',
       contents: stops.map((value) => templateBus(value, { location: query, etaAt })),
     },
+    ...(hasMore ? { quickReply: { items: [moreStopsItem(query)] } } : {}),
   }
   let note = null
   if (query.stop) {
@@ -427,7 +438,7 @@ const stopsReply = (stops, query, radius, routeName, etaAt) => {
 }
 
 // query 是 { latitude, longitude, city, radius }；city 是 TDX 縣市代碼
-// 另外可能有 route（指定路線）、stop（看某個站牌的全部路線）
+// 另外可能有 route（指定路線）、stop（看某個站牌的全部路線）、more（多列幾個站牌）
 export default async (event, query = event.message) => {
   try {
     // 指定路線時（例如「台北101 307」）只列出經過這條路線的站牌；站牌比較少，預設找 3 公里內
@@ -455,14 +466,15 @@ export default async (event, query = event.message) => {
       return
     }
 
-    // 3. 整理成卡片：有班車在路上的站牌排前面，取前 SHOW_STOPS 個
+    // 3. 整理成卡片：有班車在路上的站牌排前面，取前幾個
     const limit = query.stop ? MAX_ALL_BUSES : SHOW_BUSES
     const pool = nearest.map((place) => toStop(place, etas, routeName, limit))
-    const stops = pickStops(pool, SHOW_STOPS)
+    const stops = pickStops(pool, query.more ? MORE_STOPS : SHOW_STOPS)
+    const hasMore = !query.more && pool.length > stops.length
     // 卡片上的更新時間取顯示的站牌裡最舊的一份
     const shownAt = Math.min(...stops.map((stop) => stop.etaAt))
     const etaAt = Number.isFinite(shownAt) ? shownAt : Math.min(...usedEtas.map((eta) => eta.at))
-    await event.reply(stopsReply(stops, query, radius, routeName, etaAt))
+    await event.reply(stopsReply(stops, query, radius, routeName, etaAt, hasMore))
   } catch (error) {
     console.error('公車查詢失敗', error)
     await event
