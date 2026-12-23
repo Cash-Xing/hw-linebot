@@ -9,11 +9,8 @@ export const formatDistance = (km) => {
 // 步行時間：以每分鐘走 80 公尺估算；超過 30 分鐘就不顯示（太遠了，通常不會用走的）
 const WALK_METERS_PER_MINUTE = 80
 const MAX_WALK_MINUTES = 30
-export const walkMinutes = (km) => {
-  return Math.max(1, Math.round((km * 1000) / WALK_METERS_PER_MINUTE))
-}
 export const formatWalk = (km) => {
-  const minutes = walkMinutes(km)
+  const minutes = Math.max(1, Math.round((km * 1000) / WALK_METERS_PER_MINUTE))
   return minutes > MAX_WALK_MINUTES ? '' : `步行約 ${minutes} 分鐘`
 }
 

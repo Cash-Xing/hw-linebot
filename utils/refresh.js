@@ -1,8 +1,7 @@
 // 卡片上的「重新整理」等按鈕：postback 資料裡帶著當初查詢的位置，按下後不用再傳一次位置
 // 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung&r=3&sort=cheap&line=307&stop=1234&h=2
 // city 是 TDX 縣市代碼；r 是查詢半徑（公里）；sort 是停車場的排序方式；line 是指定的公車路線；
-// stop 是只看某個公車站牌的全部路線（站牌的代號）；more=1 是公車多列幾個站牌；
-// h 是汽車停車場要估算停幾小時的停車費。city 之後的都可省略
+// stop 是只看某個公車站牌的全部路線（站牌的代號）；h 是汽車停車場要估算停幾小時的停車費。後面六個都可省略
 import { CITY_CODES } from './tdx.js'
 import { isSafeRouteName, normalizeRoute } from './routeQuery.js'
 
@@ -18,9 +17,9 @@ export const PARKING_HOURS = [1, 2, 3, 5, 8]
 const isId = (text) => /^[\w-]{1,40}$/.test(text ?? '')
 
 // 產生按鈕的 postback action；displayText 會以使用者的名義顯示在聊天室
-// query 是 { latitude, longitude, city, radius, sort, route, stop, more, hours }
+// query 是 { latitude, longitude, city, radius, sort, route, stop, hours }
 export const refreshAction = (action, query, displayText, label = '重新整理') => {
-  const { latitude, longitude, city, radius, sort, route, stop, more, hours } = query
+  const { latitude, longitude, city, radius, sort, route, stop, hours } = query
   return {
     type: 'postback',
     label,
@@ -34,7 +33,6 @@ export const refreshAction = (action, query, displayText, label = '重新整理'
       ...(sort ? { sort } : {}),
       ...(route ? { line: route } : {}),
       ...(stop ? { stop } : {}),
-      ...(more && action === 'bus' ? { more: '1' } : {}),
       // 停車費試算只有汽車停車場才有
       ...(hours && action === 'parking' ? { h: String(hours) } : {}),
     }).toString(),
@@ -80,8 +78,6 @@ export const parseRefresh = (data) => {
   if (action === 'line' && !route) return null
   // 只看某個站牌的全部路線（公車才有）
   const stop = action === 'bus' && isId(params.get('stop')) ? params.get('stop') : null
-  // 多列幾個站牌（公車才有）
-  const more = action === 'bus' && params.get('more') === '1'
   // 停車費試算的時數（汽車停車場才有），只接受固定的值
   const h = Number(params.get('h'))
   const hours = action === 'parking' && PARKING_HOURS.includes(h) ? h : null
@@ -90,7 +86,6 @@ export const parseRefresh = (data) => {
     location: {
       ...{ latitude, longitude, city, radius, sort, route },
       ...(stop ? { stop } : {}),
-      ...(more ? { more } : {}),
       ...(hours ? { hours } : {}),
     },
   }

@@ -8,8 +8,8 @@ import templateRoute from '../templates/route.js'
 
 // 路線詳細：使用者在公車卡片上點某條路線時，顯示這條路線的公車現在在哪、還有幾站到
 // 列出所在站之前最多 BEFORE_STOPS 站、之後 AFTER_STOPS 站
-const BEFORE_STOPS = 5
-const AFTER_STOPS = 1
+const BEFORE_STOPS = 8
+const AFTER_STOPS = 2
 
 // 路線詳細的卡片：回傳 { summary, bubble }；查不到這條路線時回傳 null，抓資料失敗時丟出錯誤
 // params 是 { area, route, dir, stop, sub }，已經檢查過格式
