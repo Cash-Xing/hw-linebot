@@ -26,6 +26,14 @@ export const THEMES = {
 // 次要文字的灰色，在白底與淺灰底上都看得清楚
 export const GRAY = '#616161'
 
+// 實色底的標籤（公車的到站時間、停車場的車位狀態），文字與底色的對比都在 4.5 以上
+export const SOLID = {
+  red: { color: '#FFFFFF', background: '#D32F2F' },
+  yellow: { color: '#212121', background: '#FFC107' },
+  green: { color: '#FFFFFF', background: '#2E7D32' },
+  blue: { color: '#FFFFFF', background: '#1565C0' },
+}
+
 // 左上到右下的漸層，中間的顏色在 25% 的位置
 const gradientOf = ({ gradient: [startColor, centerColor, endColor] }) => {
   return {

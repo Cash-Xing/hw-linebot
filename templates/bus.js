@@ -2,7 +2,16 @@ import { formatDistanceWalk, formatTime } from '../utils/format.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, footerButton, GRAY, lined, listHeading, panel, THEMES } from './theme.js'
+import {
+  cardHeader,
+  footerButton,
+  GRAY,
+  lined,
+  listHeading,
+  panel,
+  SOLID,
+  THEMES,
+} from './theme.js'
 
 const THEME = THEMES.bus
 // 站牌卡片的到站標籤用固定寬度，放得下四個字（末班已過）；每列一樣寬，路線與方向才會對齊
@@ -14,10 +23,10 @@ const PILL_WIDTH = '64px'
 const etaStyle = (bus) => {
   if (bus.status) return { color: GRAY, background: '#F5F5F5' }
   const { seconds } = bus
-  if (seconds < 60) return { color: '#FFFFFF', background: '#D32F2F' }
+  if (seconds < 60) return SOLID.red
   // 和顯示的文字（utils/busPosition.js 的 etaText）一樣四捨五入到分鐘，「5 分」才會一律是黃色
-  if (Math.round(seconds / 60) <= 5) return { color: '#212121', background: '#FFC107' }
-  return { color: '#FFFFFF', background: '#1565C0' }
+  if (Math.round(seconds / 60) <= 5) return SOLID.yellow
+  return SOLID.blue
 }
 
 // width 是固定寬度，沒有給就跟著文字的長度

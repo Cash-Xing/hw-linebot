@@ -4,16 +4,16 @@ import { estimateFee, summarizeFee, summarizeMotorFee } from '../utils/parkingFe
 import { refreshAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, footerButton, GRAY, lined, listHeading, THEMES } from './theme.js'
+import { cardHeader, footerButton, GRAY, lined, listHeading, SOLID, THEMES } from './theme.js'
 
 const THEME = THEMES.parking
 
-// 車位狀態：文字、文字顏色、標籤底色
+// 車位狀態：文字、標籤的顏色（實色底；沒有即時資料時維持淺灰底，比較不搶眼）、空位數字的顏色
 const STATUS = {
-  plenty: { text: '車位充足', color: '#2E7D32', background: '#E8F5E9' },
-  few: { text: '剩不多', color: '#B26A00', background: '#FFF4E0' },
-  full: { text: '已滿', color: '#C62828', background: '#FDECEA' },
-  unknown: { text: '無即時資料', color: '#616161', background: '#EEEEEE' },
+  plenty: { text: '車位充足', ...SOLID.green, number: '#2E7D32' },
+  few: { text: '剩不多', ...SOLID.yellow, number: '#B26A00' },
+  full: { text: '已滿', ...SOLID.red, number: '#C62828' },
+  unknown: { text: '無即時資料', color: GRAY, background: '#EEEEEE' },
 }
 
 // 剩 0 格是已滿；剩 3 格以下，或少於總車位一成，算剩不多
@@ -114,7 +114,7 @@ const spacesBlock = (value, status, kind) => {
         text: String(available),
         size: '3xl',
         weight: 'bold',
-        color: status.color,
+        color: status.number,
         flex: 0,
       },
       {

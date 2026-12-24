@@ -213,6 +213,28 @@ test('停車場：排版和公車卡片一樣，地址在名稱下面、每一�
   }
 })
 
+test('車位狀態的標籤：充足、剩不多、已滿是實色底，字看得清楚；空位數字在白底上不會用到標籤的白字', () => {
+  const statusOf = (available) => {
+    const [spaces, pill] = templateParking(place({ available }), location).body.contents.find(
+      (node) => node.layout === 'vertical',
+    ).contents[0].contents
+    return { number: spaces.contents?.[0].color, pill }
+  }
+  for (const [available, text, background] of [
+    [120, '車位充足', '#2E7D32'],
+    [3, '剩不多', '#FFC107'],
+    [0, '已滿', '#D32F2F'],
+    [null, '無即時資料', '#EEEEEE'],
+  ]) {
+    const { number, pill } = statusOf(available)
+    assert.equal(pill.contents[0].text, text)
+    assert.equal(pill.backgroundColor, background)
+    assert.ok(contrast(pill.contents[0].color, background) >= 4.5, text)
+    // 空位數字是大字，對比 3 以上就看得清楚
+    if (available !== null) assert.ok(contrast(number, '#FFFFFF') >= 3, text)
+  }
+})
+
 test('停車場：沒有地址時不留空白的一行，沒有即時車位時不顯示更新時間', () => {
   const card = templateParking(place({ address: '', available: null, spacesAt: null }), location)
   assert.equal(card.body.contents[1].contents[0].text, '剩餘車位')
