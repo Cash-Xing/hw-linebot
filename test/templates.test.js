@@ -14,7 +14,10 @@ const buttons = (node) => {
   const walk = (value) => {
     if (Array.isArray(value)) value.forEach(walk)
     else if (value && typeof value === 'object') {
-      if (value.type === 'button') found.push(value.action)
+      // 公車卡片下方的按鈕是可以點的區塊（footerButton）
+      if (value.type === 'button' || (value.type === 'box' && value.action?.label)) {
+        found.push(value.action)
+      }
       Object.values(value).forEach(walk)
     }
   }
@@ -113,7 +116,7 @@ test('公車站牌：每列的到站標籤一樣寬，路線與方向才會對�
   assert.equal(card.body.contents.filter((node) => node.type === 'separator').length, 4)
 })
 
-test('公車站牌：卡片白底上的文字與主要按鈕，對比都在 4.5 以上', () => {
+test('公車站牌：卡片白底上的文字，對比都在 4.5 以上', () => {
   const buses = [
     bus(1),
     { route: '265', destination: '往 土城', status: '末班已過', eta: '末班已過' },
@@ -127,11 +130,23 @@ test('公車站牌：卡片白底上的文字與主要按鈕，對比都在 4.5 
     node.contents?.forEach(walk)
   }
   walk(card.body)
-  colors.push(card.footer.contents.find((node) => node.style === 'primary').color)
   assert.ok(colors.length > 8)
   for (const color of colors) assert.ok(contrast(color, '#FFFFFF') >= 4.5, color)
   const ended = etaPill(buses[1])
   assert.ok(contrast(ended.contents[0].color, ended.backgroundColor) >= 4.5)
+})
+
+test('公車站牌：標頭與「重新整理」用同一個漸層，兩個按鈕一樣高', () => {
+  const card = templateBus(stop(3), { location, etaAt: 0 })
+  const [place, refresh] = card.footer.contents
+  assert.equal(place.action.label, '站牌位置')
+  assert.equal(refresh.action.label, '重新整理')
+  assert.equal(parseRefresh(refresh.action.data).action, 'bus')
+  assert.equal(place.height, refresh.height)
+  assert.deepEqual(refresh.background, card.header.background)
+  // 文字所在的那一段（中間色到結束色），白字的對比都在 3.5 以上
+  const { centerColor, endColor } = refresh.background
+  for (const color of [centerColor, endColor]) assert.ok(contrast('#FFFFFF', color) >= 3.5, color)
 })
 
 test('公車站牌：地址自己一行，班車數放在清單的標題列', () => {

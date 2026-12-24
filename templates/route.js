@@ -2,7 +2,7 @@ import { formatTime } from '../utils/format.js'
 import { routeAction } from '../utils/refresh.js'
 import { etaPill } from './bus.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, panel, THEMES } from './theme.js'
+import { cardHeader, footerButton, panel, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
 const GRAY = '#616161'
@@ -105,15 +105,7 @@ export default (value, params) => {
     footer: {
       type: 'box',
       layout: 'vertical',
-      contents: [
-        {
-          type: 'button',
-          style: 'primary',
-          color: THEME.strong,
-          height: 'sm',
-          action: routeAction(params, `重新整理 ${title}`, '重新整理'),
-        },
-      ],
+      contents: [footerButton(routeAction(params, `重新整理 ${title}`, '重新整理'), THEME)],
     },
   }
 }

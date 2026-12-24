@@ -2,7 +2,7 @@ import { formatDistanceWalk, formatTime } from '../utils/format.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, panel, THEMES } from './theme.js'
+import { cardHeader, footerButton, panel, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
 // 次要文字的灰色，在白底與標籤的淺灰底上都看得清楚
@@ -202,27 +202,19 @@ export default (value, { location, etaAt }) => {
       layout: 'horizontal',
       spacing: 'sm',
       contents: [
-        {
-          type: 'button',
-          style: 'secondary',
-          height: 'sm',
-          action: {
-            type: 'uri',
-            label: '站牌位置',
-            uri: `https://www.google.com/maps/search/?api=1&query=${value.lat},${value.lng}`,
-          },
-        },
-        {
-          type: 'button',
-          style: 'primary',
-          color: THEME.strong,
-          height: 'sm',
-          action: refreshAction(
+        footerButton({
+          type: 'uri',
+          label: '站牌位置',
+          uri: `https://www.google.com/maps/search/?api=1&query=${value.lat},${value.lng}`,
+        }),
+        footerButton(
+          refreshAction(
             'bus',
             location,
             location.stop ? `重新整理「${value.name}」的全部路線` : '重新整理附近公車',
           ),
-        },
+          THEME,
+        ),
       ],
     },
   }
