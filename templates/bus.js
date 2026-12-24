@@ -2,11 +2,9 @@ import { formatDistanceWalk, formatTime } from '../utils/format.js'
 import { refreshAction, routeAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, footerButton, panel, THEMES } from './theme.js'
+import { cardHeader, footerButton, GRAY, lined, listHeading, panel, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
-// 次要文字的灰色，在白底與標籤的淺灰底上都看得清楚
-const GRAY = '#616161'
 // 站牌卡片的到站標籤用固定寬度，放得下四個字（末班已過）；每列一樣寬，路線與方向才會對齊
 const PILL_WIDTH = '64px'
 
@@ -79,28 +77,10 @@ const busRow = (bus) => {
 
 // 路線清單：標題列（左邊「到站時間」、右邊在路上的班車數）與每一列之間用細線隔開
 const busList = (value) => {
-  const heading = {
-    type: 'box',
-    layout: 'horizontal',
-    margin: 'lg',
-    paddingBottom: '6px',
-    contents: [
-      { type: 'text', text: '到站時間', size: 'xs', weight: 'bold', color: '#424242', flex: 0 },
-      ...(value.count > 0
-        ? [
-            {
-              type: 'text',
-              text: `共 ${value.count} 班車在路上`,
-              size: 'xs',
-              color: GRAY,
-              align: 'end',
-            },
-          ]
-        : []),
-    ],
-  }
-  const line = { type: 'separator' }
-  return [heading, ...value.buses.flatMap((bus) => [line, busRow(bus)]), line]
+  return [
+    listHeading('到站時間', value.count > 0 ? `共 ${value.count} 班車在路上` : null),
+    ...lined(value.buses.map(busRow)),
+  ]
 }
 
 // 分享的文字：站牌名稱、經過的路線與位置連結（到站時間變得快，不分享）

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import templateBus, { etaPill } from '../templates/bus.js'
 import templateParking from '../templates/parking.js'
 import { etaText } from '../utils/busPosition.js'
+import { formatTime } from '../utils/format.js'
 import { parseRefresh } from '../utils/refresh.js'
 
 const location = { latitude: 25.0478, longitude: 121.517, city: 'Taipei' }
@@ -189,10 +190,41 @@ test('機車停車場：標題、機車的收費、重新整理按鈕', () => {
   assert.equal(parseRefresh(refresh.data).action, 'motor')
 })
 
+test('停車場：排版和公車卡片一樣，地址在名稱下面、每一列用細線隔開、按鈕用標頭的漸層', () => {
+  const at = Date.now()
+  const card = templateParking(place({ spacesAt: at }), location)
+  const [name, address, heading] = card.body.contents
+  assert.equal(name.text, '府前廣場地下停車場')
+  assert.equal(address.text, '臺北市信義區松壽路1號')
+  assert.deepEqual(
+    heading.contents.map((node) => node.text),
+    ['剩餘車位', `車位更新於 ${formatTime(at)}`],
+  )
+  // 剩餘車位、收費、營業三列，上下都有線
+  assert.equal(card.body.contents.filter((node) => node.type === 'separator').length, 4)
+  const [refresh, go] = card.footer.contents
+  assert.equal(parseRefresh(refresh.action.data).action, 'parking')
+  assert.equal(go.action.label, '開始導航')
+  assert.match(go.action.uri, /^https:\/\/www\.google\.com\/maps\/dir\//)
+  assert.equal(refresh.height, go.height)
+  assert.deepEqual(go.background, card.header.background)
+  for (const color of [go.background.centerColor, go.background.endColor]) {
+    assert.ok(contrast('#FFFFFF', color) >= 4.5, color)
+  }
+})
+
+test('停車場：沒有地址時不留空白的一行，沒有即時車位時不顯示更新時間', () => {
+  const card = templateParking(place({ address: '', available: null, spacesAt: null }), location)
+  assert.equal(card.body.contents[1].contents[0].text, '剩餘車位')
+  assert.equal(card.body.contents[1].contents.length, 1)
+  assert.match(texts(card).join(), /共 300 格・這座停車場沒有提供即時車位.*無即時資料/)
+})
+
 test('營業狀態的標籤：休息中排在最前面，營業中排在車位後面', () => {
-  const pills = (card) => {
-    const row = card.body.contents[2].contents
-    return row.filter((item) => item.type === 'box').map((item) => item.contents[0].text)
+  // 卡片內容裡的標籤，由上到下、由左到右
+  const pills = (node) => {
+    if (node.cornerRadius === 'xxl') return [node.contents[0].text]
+    return (node.body ?? node).contents?.flatMap(pills) ?? []
   }
   const closed = { state: 'closed', opensAt: '07:00', closesAt: '23:00' }
   assert.deepEqual(pills(templateParking(place({ open: closed }), location)), [
@@ -208,7 +240,8 @@ test('營業狀態的標籤：休息中排在最前面，營業中排在車位�
 })
 
 test('估算停車費：汽車停車場多一列「估算」，機車停車場沒有', () => {
-  const rows = (card) => card.body.contents.at(-2).contents.map((row) => row.contents)
+  const rows = (card) =>
+    card.body.contents.filter((node) => node.layout === 'baseline').map((row) => row.contents)
   const findRow = (card, label) => rows(card).find(([first]) => first.text === label)?.[1].text
   const query = { ...location, hours: 2 }
   assert.equal(findRow(templateParking(place(), query), '估算'), '停 2 小時：約 80 元')

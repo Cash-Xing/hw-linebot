@@ -4,7 +4,7 @@ import { estimateFee, summarizeFee, summarizeMotorFee } from '../utils/parkingFe
 import { refreshAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, panel, THEMES } from './theme.js'
+import { cardHeader, footerButton, GRAY, lined, listHeading, THEMES } from './theme.js'
 
 const THEME = THEMES.parking
 
@@ -39,6 +39,14 @@ const openPill = (open) => {
   return { text: '營業中', color: '#2E7D32', background: '#E8F5E9' }
 }
 
+// 標籤排成一列；沒有標籤就不顯示
+const pillRow = (pills) => {
+  if (pills.length === 0) return []
+  return [
+    { type: 'box', layout: 'horizontal', margin: 'sm', spacing: 'md', contents: pills.map(pill) },
+  ]
+}
+
 const pill = ({ text, color, background }) => {
   return {
     type: 'box',
@@ -67,9 +75,11 @@ const row = (label, text) => {
     type: 'box',
     layout: 'baseline',
     spacing: 'sm',
+    paddingTop: '8px',
+    paddingBottom: '8px',
     contents: [
-      { type: 'text', text: label, color: '#9E9E9E', size: 'sm', flex: 2 },
-      { type: 'text', text, wrap: true, color: '#424242', size: 'sm', flex: 6 },
+      { type: 'text', text: label, color: GRAY, size: 'sm', flex: 2 },
+      { type: 'text', text, wrap: true, color: '#212121', size: 'sm', flex: 6 },
     ],
   }
 }
@@ -88,7 +98,7 @@ const spacesBlock = (value, status, kind) => {
       type: 'text',
       text: `${total}${reason}`,
       size: 'sm',
-      color: '#888888',
+      color: GRAY,
       wrap: true,
     }
   }
@@ -111,7 +121,8 @@ const spacesBlock = (value, status, kind) => {
         type: 'text',
         text: total > 0 && total >= available ? `格空位 / 共 ${total} 格` : '格空位',
         size: 'sm',
-        color: '#666666',
+        color: '#424242',
+        wrap: true,
       },
     ],
   }
@@ -183,59 +194,60 @@ export default (value, query, kind = 'parking') => {
   const hours = formatServiceTime(value.hours)
   const nav = navigation(value, query)
   const open = openPill(value.open)
-  // 休息中比車位重要，放在最前面；營業中、營業到幾點放在車位後面
+  // 休息中比車位重要，放在最前面；營業中、營業到幾點放在車位下面
   const isClosed = value.open?.state === 'closed'
+
+  const hasSpaces = value.available !== null && value.available !== undefined
+
+  // 剩餘車位：左邊是數字（或沒有即時車位的說明），右邊是狀態標籤，下面是其他標籤與最近的變化
+  const spaces = {
+    type: 'box',
+    layout: 'vertical',
+    paddingTop: '8px',
+    paddingBottom: '8px',
+    contents: [
+      {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'md',
+        alignItems: 'center',
+        contents: [spacesBlock(value, status, kind), pill(status)],
+      },
+      ...pillRow([...(open && !isClosed ? [open] : []), ...(value.charging ? [CHARGING] : [])]),
+      // 最近的空位變化，例如「📉 25 分鐘內少了 30 格，可能快滿了」（只有雙北有）
+      ...(value.trend
+        ? [
+            {
+              type: 'text',
+              text: value.trend.text,
+              size: 'xs',
+              color: value.trend.color,
+              weight: 'bold',
+              margin: 'sm',
+              wrap: true,
+            },
+          ]
+        : []),
+    ],
+  }
 
   const body = [
     { type: 'text', text: value.name, weight: 'bold', size: 'lg', wrap: true, color: '#212121' },
-    { ...spacesBlock(value, status, kind), margin: 'md' },
-    {
-      type: 'box',
-      layout: 'horizontal',
-      margin: 'sm',
-      spacing: 'sm',
-      contents: [
-        ...(open && isClosed ? [pill(open)] : []),
-        pill(status),
-        ...(open && !isClosed ? [pill(open)] : []),
-        ...(value.charging ? [pill(CHARGING)] : []),
-        { type: 'filler' },
-      ],
-    },
-    // 最近的空位變化，例如「📉 25 分鐘內少了 30 格，可能快滿了」（只有雙北有）
-    ...(value.trend
-      ? [
-          {
-            type: 'text',
-            text: value.trend.text,
-            size: 'xs',
-            color: value.trend.color,
-            weight: 'bold',
-            margin: 'sm',
-            wrap: true,
-          },
-        ]
+    ...(value.address
+      ? [{ type: 'text', text: value.address, size: 'xs', color: GRAY, margin: 'xs', wrap: true }]
       : []),
-    panel(
-      THEME,
-      [
-        row(fee.label, fee.text),
-        ...(estimate ? [row('估算', estimate)] : []),
-        ...(hours ? [row('營業', hours)] : []),
-        row(KINDS[kind].addressLabel, value.address || '未提供'),
-      ],
-      { margin: 'lg' },
+    ...(open && isClosed ? pillRow([open]) : []),
+    listHeading(
+      '剩餘車位',
+      hasSpaces && value.spacesAt ? `車位更新於 ${formatTime(value.spacesAt)}` : null,
     ),
+    ...lined([
+      spaces,
+      row(fee.label, fee.text),
+      ...(estimate ? [row('估算', estimate)] : []),
+      ...(hours ? [row('營業', hours)] : []),
+    ]),
   ]
-  if (value.available !== null && value.available !== undefined && value.spacesAt) {
-    body.push({
-      type: 'text',
-      text: `車位更新於 ${formatTime(value.spacesAt)}`,
-      size: 'xxs',
-      color: '#aaaaaa',
-      margin: 'lg',
-    })
-  }
   if (value.source === 'tdx') body.push(tdxCredit())
 
   return {
@@ -247,29 +259,23 @@ export default (value, query, kind = 'parking') => {
       formatDistanceDrive(value.distance),
       shareText(value, kind, fee, nav),
     ),
-    body: { type: 'box', layout: 'vertical', contents: body },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      paddingAll: '16px',
+      paddingBottom: '12px',
+      contents: body,
+    },
     footer: {
       type: 'box',
       layout: 'horizontal',
       spacing: 'sm',
       contents: [
-        {
-          type: 'button',
-          style: 'secondary',
-          height: 'sm',
-          action: refreshAction(kind, query, KINDS[kind].refreshText),
-        },
-        {
-          type: 'button',
-          style: 'primary',
-          color: THEME.main,
-          height: 'sm',
-          action: {
-            type: 'uri',
-            label: nav.isEntrance ? '導航到入口' : '開始導航',
-            uri: nav.uri,
-          },
-        },
+        footerButton(refreshAction(kind, query, KINDS[kind].refreshText)),
+        footerButton(
+          { type: 'uri', label: nav.isEntrance ? '導航到入口' : '開始導航', uri: nav.uri },
+          THEME,
+        ),
       ],
     },
   }

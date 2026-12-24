@@ -1,15 +1,15 @@
 import { iconUrl } from '../utils/icons.js'
 
 // 卡片的配色，和圖文選單一致：停車場紫藍色、公車橘色
-// main 是按鈕與重點文字的顏色，gradient 是標頭的漸層，panel 是內容區塊的淡底色
+// main 是重點文字的顏色（使用說明的卡片與按鈕），panel 是內容區塊的淡底色
+// gradient 是標頭與主要按鈕的漸層，有三個顏色：亮的顏色只在左上角（標頭的圖示後面），文字都在比較深的那一段，
+// 白字才看得清楚
 // 公車的 strong 是比較深的橘色，用在公車卡片的文字：圖文選單的亮橘色（main）配白色對比只有 3.1，不夠清楚
-// 公車的漸層有三個顏色，標頭與主要按鈕都用：亮橘色只在左上角（標頭的圖示後面），文字都在比較深的那一段，
-// 白字才看得清楚；subtitle 是標頭第二行字的顏色
 export const THEMES = {
   parking: {
     icon: 'parking',
     main: '#3F51B5',
-    gradient: ['#7986CB', '#3F51B5'],
+    gradient: ['#8C9EFF', '#4A5BC4', '#303F9F'],
     panel: '#F3F4FB',
     highlight: '#E8EAF6',
   },
@@ -18,22 +18,44 @@ export const THEMES = {
     main: '#EF6C00',
     strong: '#C65200',
     gradient: ['#FFA726', '#DB5C00', '#B83E00'],
-    subtitle: '#FFFFFF',
     panel: '#FFF8F0',
     highlight: '#FFF3E0',
   },
 }
 
-// 左上到右下的漸層；有三個顏色時，中間的顏色在 25% 的位置
-const gradientOf = ({ gradient }) => {
-  const [startColor, ...rest] = gradient
+// 次要文字的灰色，在白底與淺灰底上都看得清楚
+export const GRAY = '#616161'
+
+// 左上到右下的漸層，中間的顏色在 25% 的位置
+const gradientOf = ({ gradient: [startColor, centerColor, endColor] }) => {
   return {
     type: 'linearGradient',
     angle: '135deg',
     startColor,
-    endColor: rest.at(-1),
-    ...(rest.length > 1 ? { centerColor: rest[0], centerPosition: '25%' } : {}),
+    centerColor,
+    centerPosition: '25%',
+    endColor,
   }
+}
+
+// 清單的標題列：左邊是標題，右邊是補充（例如「共 5 班車在路上」），沒有就不顯示
+export const listHeading = (title, extra = null) => {
+  return {
+    type: 'box',
+    layout: 'horizontal',
+    margin: 'lg',
+    paddingBottom: '6px',
+    contents: [
+      { type: 'text', text: title, size: 'xs', weight: 'bold', color: '#424242', flex: 0 },
+      ...(extra ? [{ type: 'text', text: extra, size: 'xs', color: GRAY, align: 'end' }] : []),
+    ],
+  }
+}
+
+// 每一列的上下都用細線隔開
+export const lined = (rows) => {
+  const line = { type: 'separator' }
+  return [...rows.flatMap((row) => [line, row]), line]
 }
 
 // 卡片下方的按鈕。LINE 的按鈕元件只能用單色，要漸層就得用可以點的區塊自己畫；
@@ -119,7 +141,7 @@ export const cardHeader = (theme, title, subtitle, share = null) => {
                 {
                   type: 'text',
                   text: subtitle,
-                  color: theme.subtitle ?? '#FFFFFFDD',
+                  color: '#FFFFFF',
                   size: 'xs',
                   wrap: true,
                 },

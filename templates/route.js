@@ -2,10 +2,9 @@ import { formatTime } from '../utils/format.js'
 import { routeAction } from '../utils/refresh.js'
 import { etaPill } from './bus.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, footerButton, panel, THEMES } from './theme.js'
+import { cardHeader, footerButton, GRAY, panel, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
-const GRAY = '#616161'
 
 // 路線詳細：使用者所在的站之前的幾站與之後的幾站，標出公車的位置
 // value 是 { route, destination, headline, rows, hiddenBefore, at, source }
