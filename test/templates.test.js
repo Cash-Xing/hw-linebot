@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import templateBus, { etaPill } from '../templates/bus.js'
+import templateHelp from '../templates/help.js'
 import templateParking from '../templates/parking.js'
 import { etaText } from '../utils/busPosition.js'
 import { formatTime } from '../utils/format.js'
@@ -233,6 +234,26 @@ test('車位狀態的標籤：充足、剩不多、已滿是實色底，字看�
     // 空位數字是大字，對比 3 以上就看得清楚
     if (available !== null) assert.ok(contrast(number, '#FFFFFF') >= 3, text)
   }
+})
+
+test('使用說明：範例點了送出同樣的文字，下方是停車場與公車的漸層按鈕，文字都看得清楚', () => {
+  const card = templateHelp().contents
+  const actions = buttons(card)
+  assert.deepEqual(
+    actions.map((action) => action.text),
+    [
+      ...['台北101 停車場', '西門町 機車停車場', '台北車站 公車', '台北101 307', '307', '紅25'],
+      ...['查詢附近汽車停車場', '查詢附近公車'],
+    ],
+  )
+  const [parking, bus] = card.footer.contents
+  assert.deepEqual(parking.background, card.header.background)
+  assert.notDeepEqual(bus.background, parking.background)
+  assert.equal(parking.height, bus.height)
+  // 卡片內容都在白底上
+  const colors = JSON.stringify(card.body).match(/#[0-9A-F]{6}/gi)
+  assert.ok(colors.length > 8)
+  for (const color of colors) assert.ok(contrast(color, '#FFFFFF') >= 4.5, color)
 })
 
 test('停車場：沒有地址時不留空白的一行，沒有即時車位時不顯示更新時間', () => {
