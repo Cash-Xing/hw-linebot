@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import templateBus, { etaPill } from '../templates/bus.js'
 import templateParking from '../templates/parking.js'
+import { etaText } from '../utils/busPosition.js'
 import { parseRefresh } from '../utils/refresh.js'
 
 const location = { latitude: 25.0478, longitude: 121.517, city: 'Taipei' }
@@ -82,6 +83,15 @@ test('到站時間的標籤：進站中、5 分鐘內、其他、沒有班次的
   assert.equal(background({ seconds: 60, eta: '1 分' }), '#FFC107')
   assert.equal(background({ seconds: 300, eta: '5 分' }), '#FFC107')
   assert.equal(background({ seconds: 360, eta: '6 分' }), '#1565C0')
+  // 顯示「5 分」的一律是黃色，「6 分」的一律是藍色
+  for (let seconds = 270; seconds < 390; seconds += 1) {
+    const eta = etaText(seconds)
+    assert.equal(
+      background({ seconds, eta }),
+      eta === '5 分' ? '#FFC107' : '#1565C0',
+      `${seconds} 秒`,
+    )
+  }
   assert.equal(background({ status: '末班已過', eta: '末班已過' }), '#F5F5F5')
   for (const seconds of [30, 180, 600]) {
     const pill = etaPill({ seconds, eta: '' })

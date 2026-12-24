@@ -13,7 +13,8 @@ const etaStyle = (bus) => {
   if (bus.status) return { color: '#9E9E9E', background: '#F5F5F5' }
   const { seconds } = bus
   if (seconds < 60) return { color: '#FFFFFF', background: '#D32F2F' }
-  if (seconds <= 5 * 60) return { color: '#212121', background: '#FFC107' }
+  // 和顯示的文字（utils/busPosition.js 的 etaText）一樣四捨五入到分鐘，「5 分」才會一律是黃色
+  if (Math.round(seconds / 60) <= 5) return { color: '#212121', background: '#FFC107' }
   return { color: '#FFFFFF', background: '#1565C0' }
 }
 
