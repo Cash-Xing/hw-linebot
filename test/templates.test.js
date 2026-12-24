@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import templateBus from '../templates/bus.js'
+import templateBus, { etaPill } from '../templates/bus.js'
 import templateParking from '../templates/parking.js'
 import { parseRefresh } from '../utils/refresh.js'
 
@@ -61,6 +61,32 @@ test('公車站牌：全部列出、已經在看全部、或指定路線時，�
     has(templateBus(more, { location: { ...location, route: '307' }, etaAt: Date.now() })),
     false,
   )
+})
+
+// 兩個顏色的對比（WCAG 的算法，一般文字建議 4.5 以上）
+const contrast = (a, b) => {
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const value = parseInt(hex.slice(i, i + 2), 16) / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+test('到站時間的標籤：進站中、5 分鐘內、其他、沒有班次的底色都不同，在路上的班次字看得清楚', () => {
+  const background = (value) => etaPill(value).backgroundColor
+  assert.equal(background({ seconds: 59, eta: '進站中' }), '#D32F2F')
+  assert.equal(background({ seconds: 60, eta: '1 分' }), '#FFC107')
+  assert.equal(background({ seconds: 300, eta: '5 分' }), '#FFC107')
+  assert.equal(background({ seconds: 360, eta: '6 分' }), '#1565C0')
+  assert.equal(background({ status: '末班已過', eta: '末班已過' }), '#F5F5F5')
+  for (const seconds of [30, 180, 600]) {
+    const pill = etaPill({ seconds, eta: '' })
+    assert.ok(contrast(pill.contents[0].color, pill.backgroundColor) >= 4.5)
+  }
 })
 
 test('看全部路線：列出 30 筆時，卡片仍在 LINE 的 30 KB 上限內', () => {

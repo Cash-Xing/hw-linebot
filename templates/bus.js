@@ -6,14 +6,15 @@ import { cardHeader, panel, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
 
-// 到站時間的標籤顏色：進站中（紅）、5 分鐘內（黃）、其他（灰）；
-// 沒有班次的路線（尚未發車、末班已過等）用淺灰色，和在路上的班次區分
+// 到站時間的標籤顏色：進站中（紅底白字）、5 分鐘內（黃底黑字）、其他（藍底白字）；
+// 用實色底，在淡橘色的區塊上才顯眼。其他用藍色不用綠色，紅綠色弱的人也分得出來
+// 沒有班次的路線（尚未發車、末班已過等）維持淺灰色，和在路上的班次區分
 const etaStyle = (bus) => {
   if (bus.status) return { color: '#9E9E9E', background: '#F5F5F5' }
   const { seconds } = bus
-  if (seconds < 60) return { color: '#C62828', background: '#FDECEA' }
-  if (seconds <= 5 * 60) return { color: '#B26A00', background: '#FFF4E0' }
-  return { color: '#616161', background: '#EEEEEE' }
+  if (seconds < 60) return { color: '#FFFFFF', background: '#D32F2F' }
+  if (seconds <= 5 * 60) return { color: '#212121', background: '#FFC107' }
+  return { color: '#FFFFFF', background: '#1565C0' }
 }
 
 export const etaPill = (bus) => {
