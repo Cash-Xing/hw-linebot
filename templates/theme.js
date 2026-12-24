@@ -106,6 +106,8 @@ export const footerButton = (action, theme = null) => {
         type: 'text',
         text: action.label,
         align: 'center',
+        // 三個按鈕並排時比較窄，放不下就縮小文字，不要變成「附近停…」
+        adjustMode: 'shrink-to-fit',
         color: theme ? '#FFFFFF' : '#111111',
         ...(theme ? { weight: 'bold' } : {}),
       },

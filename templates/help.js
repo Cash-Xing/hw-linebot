@@ -124,6 +124,7 @@ export default () => {
             parking,
           ),
           footerButton({ type: 'message', label: '附近公車', text: '查詢附近公車' }, bus),
+          footerButton({ type: 'message', label: '查天氣', text: '查詢天氣' }, weather),
         ],
       },
     },

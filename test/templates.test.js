@@ -236,7 +236,7 @@ test('車位狀態的標籤：充足、剩不多、已滿是實色底，字看�
   }
 })
 
-test('使用說明：範例點了送出同樣的文字，下方是停車場與公車的漸層按鈕，文字都看得清楚', () => {
+test('使用說明：範例點了送出同樣的文字，下方是停車場、公車與天氣的漸層按鈕，文字都看得清楚', () => {
   const card = templateHelp().contents
   const actions = buttons(card)
   assert.deepEqual(
@@ -244,13 +244,16 @@ test('使用說明：範例點了送出同樣的文字，下方是停車場與�
     [
       ...['台北101 停車場', '西門町 機車停車場', '台北車站 公車', '台北101 307', '307', '紅25'],
       ...['台北天氣', '東京天氣'],
-      ...['查詢附近汽車停車場', '查詢附近公車'],
+      ...['查詢附近汽車停車場', '查詢附近公車', '查詢天氣'],
     ],
   )
-  const [parking, bus] = card.footer.contents
+  const [parking, bus, weather] = card.footer.contents
   assert.deepEqual(parking.background, card.header.background)
-  assert.notDeepEqual(bus.background, parking.background)
+  // 三個按鈕的顏色都不一樣，高度一樣
+  const looks = [parking, bus, weather].map(({ background }) => JSON.stringify(background))
+  assert.equal(new Set(looks).size, 3)
   assert.equal(parking.height, bus.height)
+  assert.equal(weather.height, bus.height)
   // 卡片內容都在白底上
   const colors = JSON.stringify(card.body).match(/#[0-9A-F]{6}/gi)
   assert.ok(colors.length > 8)
