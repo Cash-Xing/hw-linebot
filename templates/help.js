@@ -43,9 +43,10 @@ const section = (theme, title, lines, examples) => {
 export default () => {
   const parking = THEMES.parking
   const bus = THEMES.bus
+  const weather = THEMES.weather
   return {
     type: 'flex',
-    altText: '使用說明：輸入「台北101 停車場」「台北101 公車」「307」就能查詢',
+    altText: '使用說明：輸入「台北101 停車場」「台北101 公車」「307」「東京天氣」就能查詢',
     contents: {
       type: 'bubble',
       header: cardHeader(parking, '使用說明', '點下面的範例試試看'),
@@ -93,11 +94,19 @@ export default () => {
                 ],
                 ['307', '紅25'],
               ),
+              section(
+                weather,
+                '查天氣',
+                [
+                  '世界各地目前的天氣與未來 4 天的預報，輸入城市或地名，也可以輸入「查詢天氣」再傳送位置',
+                ],
+                ['台北天氣', '東京天氣'],
+              ),
             ]),
           },
           {
             type: 'text',
-            text: '全台都可以查：雙北用政府開放資料，其他縣市用交通部 TDX 平臺',
+            text: '停車場與公車全台都可以查：雙北用政府開放資料，其他縣市用交通部 TDX 平臺',
             size: 'xxs',
             color: GRAY,
             wrap: true,

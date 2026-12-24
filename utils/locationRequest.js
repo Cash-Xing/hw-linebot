@@ -93,9 +93,11 @@ export const askQueryType = async (event) => {
       type: 'text',
       text: '請先選擇要查詢的項目，再傳送位置',
       quickReply: {
-        items: ['查詢附近汽車停車場', '查詢附近機車停車場', '查詢附近公車'].map((text) => {
-          return { type: 'action', action: { type: 'message', label: text, text } }
-        }),
+        items: ['查詢附近汽車停車場', '查詢附近機車停車場', '查詢附近公車', '查詢天氣'].map(
+          (text) => {
+            return { type: 'action', action: { type: 'message', label: text, text } }
+          },
+        ),
       },
     })
   } catch (error) {

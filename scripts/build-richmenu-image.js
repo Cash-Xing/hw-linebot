@@ -1,6 +1,6 @@
 // 產生圖文選單圖片 richmenu/richmenu.png（2500 x 1200，左右各一格），
-// 以及卡片標頭用的小圖示 public/icons/parking.png、bus.png（192 x 192）
-// 插畫是用 Canva 產生的（richmenu/art/），文字使用 Windows 內建的微軟正黑體
+// 以及卡片標頭用的小圖示 public/icons/parking.png、bus.png、weather.png（192 x 192）
+// 插畫是用 Canva 產生的（richmenu/art/；天氣的圖示是自己畫的 weather.svg，圖文選單沒有用到），文字使用 Windows 內建的微軟正黑體
 // 用法：node scripts/build-richmenu-image.js
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -122,11 +122,16 @@ console.log(`已產生 ${menuPath}（${WIDTH} x ${HEIGHT}，${(menu.length / 102
 
 // 卡片標頭的小圖示：LINE 會從 GitHub 上的網址讀取（見 utils/icons.js），改了要 push 才會生效
 const ICON = 192
-for (const { art } of cells) {
-  const iconPath = path(`../public/icons/${art}.png`)
-  const icon = render(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON}" height="${ICON}">${artImage(art, 0, 0, ICON, ICON_CROP)}</svg>`,
-  )
+const iconSvg = (art) => {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON}" height="${ICON}">${artImage(art, 0, 0, ICON, ICON_CROP)}</svg>`
+}
+const icons = [
+  ...cells.map(({ art }) => ({ name: art, source: iconSvg(art) })),
+  { name: 'weather', source: readFileSync(path('../richmenu/art/weather.svg'), 'utf8') },
+]
+for (const { name, source } of icons) {
+  const iconPath = path(`../public/icons/${name}.png`)
+  const icon = render(source)
   writeFileSync(iconPath, icon)
   console.log(`已產生 ${iconPath}（${ICON} x ${ICON}，${(icon.length / 1024).toFixed(0)} KB）`)
 }

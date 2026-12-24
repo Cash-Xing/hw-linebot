@@ -1,6 +1,6 @@
 import { iconUrl } from '../utils/icons.js'
 
-// 卡片與圖文選單共用的配色：停車場紫藍色、公車橘色（改了漸層，要重新產生圖文選單的圖片並重新設定選單）
+// 卡片與圖文選單共用的配色：停車場紫藍色、公車橘色、天氣天空藍（改了漸層，要重新產生圖文選單的圖片並重新設定選單）
 // strong 是重點文字的顏色，白底上的對比在 4.5 以上（亮橘色 #EF6C00 只有 3.1，所以公車用比較深的橘色）；
 // panel 是內容區塊的淡底色
 // gradient 是標頭、主要按鈕與圖文選單的漸層，有三個顏色：亮的顏色只在左上角（標頭的圖示後面），文字都在比較深的那一段，
@@ -19,6 +19,13 @@ export const THEMES = {
     gradient: ['#FFA726', '#DB5C00', '#B83E00'],
     panel: '#FFF8F0',
     highlight: '#FFF3E0',
+  },
+  weather: {
+    icon: 'weather',
+    strong: '#0277BD',
+    gradient: ['#4FC3F7', '#0277BD', '#01579B'],
+    panel: '#F1F8FD',
+    highlight: '#E1F5FE',
   },
 }
 
@@ -58,6 +65,21 @@ export const listHeading = (title, extra = null) => {
     contents: [
       { type: 'text', text: title, size: 'xs', weight: 'bold', color: '#424242', flex: 0 },
       ...(extra ? [{ type: 'text', text: extra, size: 'xs', color: GRAY, align: 'end' }] : []),
+    ],
+  }
+}
+
+// 清單裡的一列：左邊是項目名稱，右邊是內容（例如「收費」與「30 元/時」）
+export const infoRow = (label, text) => {
+  return {
+    type: 'box',
+    layout: 'baseline',
+    spacing: 'sm',
+    paddingTop: '8px',
+    paddingBottom: '8px',
+    contents: [
+      { type: 'text', text: label, color: GRAY, size: 'sm', flex: 2 },
+      { type: 'text', text, wrap: true, color: '#212121', size: 'sm', flex: 6 },
     ],
   }
 }

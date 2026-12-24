@@ -141,6 +141,32 @@ test('機車停車場沒有「最便宜」，公車沒有排序', () => {
   assert.deepEqual(parseQuickQuery('台北車站 有空位的公車'), { kind: 'bus', place: '台北車站' })
 })
 
+test('天氣：地名在前或在後，拿掉時間與贅字', () => {
+  const cases = {
+    東京天氣: '東京',
+    '天氣 東京': '東京',
+    '明天東京的天氣如何？': '東京',
+    東京明天的天氣: '東京',
+    台北101附近的天氣: '台北101',
+    請問倫敦天氣怎麼樣: '倫敦',
+    紐約氣溫: '紐約',
+    台北天氣預報: '台北',
+    天氣: '',
+    今天天氣如何: '',
+    這裡天氣: '',
+    我家天氣: '',
+  }
+  for (const [text, place] of Object.entries(cases)) {
+    assert.deepEqual(parseQuickQuery(text), { kind: 'weather', place }, text)
+  }
+})
+
+test('聊到天氣的句子不是查詢', () => {
+  for (const text of ['今天天氣真好', '天氣好熱', '好天氣', '什麼天氣', '這種天氣', '天氣不錯']) {
+    assert.equal(parseQuickQuery(text), null, text)
+  }
+})
+
 test('打招呼、道謝、道別', () => {
   const cases = {
     hello: ['你好', '哈囉～', 'Hi!', 'HELLO', '嗨嗨', '午安', '你好嗎', '在嗎？', '安安'],

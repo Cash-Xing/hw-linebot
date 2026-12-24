@@ -17,13 +17,19 @@ test('只打地名：問要查什麼，按鈕送出的句子會查那個地名',
       assert.equal(query.place, place, text)
       return query.kind
     })
-    assert.deepEqual(kinds, ['parking', 'motor', 'bus'])
+    assert.deepEqual(kinds, ['parking', 'motor', 'bus', 'weather'])
   }
 })
 
 test('看不懂的文字：說明能查什麼，附上查詢按鈕', () => {
   const reply = templateUnknown()
-  assert.match(reply.text, /停車場和公車/)
+  assert.match(reply.text, /停車場和公車，還有世界各地的天氣/)
   const labels = reply.quickReply.items.map((item) => item.action.label)
-  assert.deepEqual(labels, ['查詢附近汽車停車場', '查詢附近機車停車場', '查詢附近公車', '使用說明'])
+  assert.deepEqual(labels, [
+    '查詢附近汽車停車場',
+    '查詢附近機車停車場',
+    '查詢附近公車',
+    '查詢天氣',
+    '使用說明',
+  ])
 })

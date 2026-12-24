@@ -7,6 +7,7 @@ import commandBus from './commands/bus.js'
 import { prefetchBus } from './sources/busOpenData.js'
 import commandStreet from './commands/street.js'
 import commandRoute, { commandLine } from './commands/route.js'
+import commandWeather from './commands/weather.js'
 import {
   askLocation,
   askQueryType,
@@ -27,6 +28,7 @@ import {
 import { prepareEvent, withDeadline } from './utils/reply.js'
 import { detectCity } from './utils/tdx.js'
 import { geocode, MAX_QUERY_LENGTH, OSM_ATTRIBUTION } from './utils/geocode.js'
+import { findWorldPlaces } from './utils/worldPlaces.js'
 import {
   cleanPlace,
   greetingOf,
@@ -46,6 +48,7 @@ const commands = {
   bus: commandBus,
   street: commandStreet,
   line: commandLine,
+  weather: commandWeather,
 }
 export const prompts = {
   parking: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的汽車停車場',
@@ -53,6 +56,7 @@ export const prompts = {
     '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的機車停車場（目前只有臺北市、新北市）',
   bus: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的公車站牌',
   street: '請傳送你的位置，或直接輸入地名（例如：台北101），我幫你找附近的路邊停車格',
+  weather: '請傳送你的位置，或直接輸入城市或地名（例如：台北、東京、紐約），我幫你查天氣',
 }
 // 使用者在地圖上選位置的這段時間，先在背景抓即時資料，回覆會比較快
 const prefetch = {
@@ -61,6 +65,7 @@ const prefetch = {
   bus: prefetchBus,
   street: () => {},
   line: prefetchBus,
+  weather: () => {},
 }
 // 圖文選單的指令；舊名稱「附近停車場」「附近公車」也接受，聊天紀錄裡舊的按鈕仍然可以用
 const MENU = new Map([
@@ -70,6 +75,7 @@ const MENU = new Map([
   ['附近機車停車場', 'motor'],
   ['查詢附近公車', 'bus'],
   ['附近公車', 'bus'],
+  ['查詢天氣', 'weather'],
 ])
 
 // 查詢太久（例如伺服器剛從休眠醒來、資料來源更新中）時，先回覆這段話，避免超過 LINE 的回覆期限
@@ -82,7 +88,8 @@ const logError = (error) => console.error(error)
 // note 是要放在查詢結果前面的說明文字（用地名查詢時，說明找到的是哪個地點）
 const runQuery = (event, kind, location, note) => {
   event.showLoading()
-  rememberLocation(event.source.userId, location)
+  // 查天氣的地方常常不是使用者在的地方（例如國外），不當成「上次的位置」
+  if (kind !== 'weather') rememberLocation(event.source.userId, location)
   const target = note
     ? { ...event, reply: (message) => event.reply([note, ...[].concat(message)]) }
     : event
@@ -99,6 +106,12 @@ const PLACE_KINDS = {
   street: '路邊停車格',
   line: '公車站牌',
 }
+// 用找到的地點查詢時要帶的資料；天氣的卡片上會顯示地名
+const placeQuery = (kind, place, extra) => {
+  const { latitude, longitude, city, name, area, osm } = place
+  if (kind === 'weather') return { latitude, longitude, name, area, osm }
+  return { latitude, longitude, city, route: extra.route, sort: extra.sort }
+}
 const MAX_LABEL = 20
 const askPlace = async (event, kind, text, places, extra) => {
   expectLocation(event.source.userId, kind, extra)
@@ -109,11 +122,10 @@ const askPlace = async (event, kind, text, places, extra) => {
   const items = places.map((place, i) => {
     // 按鈕文字最多 20 字，例如「1. 新光三越・士林區」
     const label = `${i + 1}. ${place.name}${place.district ? `・${place.district}` : ''}`
-    const { latitude, longitude, city } = place
     const action = refreshAction(
       kind,
-      { latitude, longitude, city, route: extra.route, sort: extra.sort },
-      `查詢「${place.label}」附近的${target}`,
+      placeQuery(kind, place, extra),
+      kind === 'weather' ? `查詢「${place.label}」的天氣` : `查詢「${place.label}」附近的${target}`,
       label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label,
     )
     return quickReplyItem(action)
@@ -140,12 +152,15 @@ const searchPlace = async (event, kind, text, extra = {}) => {
   }
   event.showLoading()
   try {
-    const places = await geocode(text)
+    const isWeather = kind === 'weather'
+    const places = await (isWeather ? findWorldPlaces(text) : geocode(text))
     if (places.length === 0) {
       await askLocation(
         event,
         kind,
-        `找不到「${text}」，請換個說法（例如：車站、地標、路名），或傳送你的位置`,
+        isWeather
+          ? `找不到「${text}」這個地方，請輸入城市名稱（例如：東京、紐約；範圍太大的國家查不到），或傳送你的位置`
+          : `找不到「${text}」，請換個說法（例如：車站、地標、路名），或傳送你的位置`,
         extra,
       )
       return
@@ -155,13 +170,9 @@ const searchPlace = async (event, kind, text, extra = {}) => {
       return
     }
     takeLocationRequest(event.source.userId)
-    const { latitude, longitude, label, city } = places[0]
-    await runQuery(
-      event,
-      kind,
-      { latitude, longitude, city, route: extra.route, sort: extra.sort },
-      `以「${label}」附近查詢\n${OSM_ATTRIBUTION}`,
-    )
+    // 天氣的卡片上已經有地名與資料來源，不用另外說明
+    const note = isWeather ? null : `以「${places[0].label}」附近查詢\n${OSM_ATTRIBUTION}`
+    await runQuery(event, kind, placeQuery(kind, places[0], extra), note)
   } catch (error) {
     // 地名查詢服務出錯或暫停使用時，仍然可以傳送位置查詢
     console.error('地名查詢失敗', error.response?.status ?? error.message)
@@ -227,6 +238,8 @@ const handleText = async (event) => {
   // 句子裡有「便宜」「有空位」時，直接用那種排序
   const quick = parseQuickQuery(text)
   const extra = quick?.sort ? { sort: quick.sort } : {}
+  // 群組裡聊到天氣（例如「今天天氣如何」）沒有說地名時不插話，要查可以輸入「查詢天氣」
+  if (quick?.kind === 'weather' && !quick.place && event.source.type !== 'user') return
   if (quick?.place) {
     takeLocationRequest(userId)
     return searchPlace(event, quick.kind, quick.place, extra)

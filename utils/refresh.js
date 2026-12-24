@@ -2,12 +2,13 @@
 // 資料格式：action=bus&lat=25.047800&lng=121.517000&city=Taichung&r=3&sort=cheap&line=307&stop=1234&h=2
 // city 是 TDX 縣市代碼；r 是查詢半徑（公里）；sort 是停車場的排序方式；line 是指定的公車路線；
 // stop 是只看某個公車站牌的全部路線（站牌的代號）；h 是汽車停車場要估算停幾小時的停車費。後面六個都可省略
+// 天氣另外有 name（地名）、area（國家或縣市）、osm（地名是從 OpenStreetMap 查到的），用來顯示在卡片上
 import { CITY_CODES } from './tdx.js'
 import { isSafeRouteName, normalizeRoute } from './routeQuery.js'
 
 // parking 汽車停車場、motor 機車停車場、bus 公車、street 路邊停車格、
-// line 直接查某條公車路線（一定要有 line）
-const ACTIONS = ['parking', 'motor', 'bus', 'street', 'line']
+// weather 天氣、line 直接查某條公車路線（一定要有 line）
+const ACTIONS = ['parking', 'motor', 'bus', 'street', 'weather', 'line']
 export const RADII = [1, 3, 5]
 // cheap 最便宜、available 只看有空位；沒有就是照距離
 export const SORTS = ['cheap', 'available']
@@ -16,8 +17,17 @@ export const PARKING_HOURS = [1, 2, 3, 5, 8]
 // 站位、站牌、路線的代號：英數字與 -_
 const isId = (text) => /^[\w-]{1,40}$/.test(text ?? '')
 
+// 天氣的地名：按鈕資料最多 300 字，中文編碼後一個字是 9 個字元，所以要限制長度
+const MAX_NAME = 14
+const MAX_AREA = 11
+const placeParams = ({ name, area, osm }) => ({
+  ...(name ? { name: name.slice(0, MAX_NAME) } : {}),
+  ...(area ? { area: area.slice(0, MAX_AREA) } : {}),
+  ...(osm ? { osm: '1' } : {}),
+})
+
 // 產生按鈕的 postback action；displayText 會以使用者的名義顯示在聊天室
-// query 是 { latitude, longitude, city, radius, sort, route, stop, hours }
+// query 是 { latitude, longitude, city, radius, sort, route, stop, hours }，天氣還有 { name, area, osm }
 export const refreshAction = (action, query, displayText, label = '重新整理') => {
   const { latitude, longitude, city, radius, sort, route, stop, hours } = query
   return {
@@ -35,6 +45,7 @@ export const refreshAction = (action, query, displayText, label = '重新整理'
       ...(stop ? { stop } : {}),
       // 停車費試算只有汽車停車場才有
       ...(hours && action === 'parking' ? { h: String(hours) } : {}),
+      ...(action === 'weather' ? placeParams(query) : {}),
     }).toString(),
   }
 }
@@ -81,12 +92,19 @@ export const parseRefresh = (data) => {
   // 停車費試算的時數（汽車停車場才有），只接受固定的值
   const h = Number(params.get('h'))
   const hours = action === 'parking' && PARKING_HOURS.includes(h) ? h : null
+  // 天氣的地名只用來顯示
+  const place = action === 'weather' && {
+    name: (params.get('name') ?? '').slice(0, MAX_NAME),
+    area: (params.get('area') ?? '').slice(0, MAX_AREA),
+    osm: params.get('osm') === '1',
+  }
   return {
     action,
     location: {
       ...{ latitude, longitude, city, radius, sort, route },
       ...(stop ? { stop } : {}),
       ...(hours ? { hours } : {}),
+      ...(place || {}),
     },
   }
 }

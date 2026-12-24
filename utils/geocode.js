@@ -81,18 +81,22 @@ export const districtOf = (address = {}) => {
 export const GEOCODE_SOURCE = 'OpenStreetMap 地名查詢'
 registerSource(GEOCODE_SOURCE)
 
-const request = async (query) => {
+// 只找台灣的地點，優先找雙北範圍內的
+const TAIWAN_ONLY = { countrycodes: 'tw', viewbox: VIEWBOX }
+
+// 查 OpenStreetMap，回傳原始的結果；options 是查詢範圍等條件，預設只找台灣
+// 查天氣時找全世界（見 utils/worldPlaces.js），也要經過這裡，才會一起排隊
+export const searchOsm = async (query, options = TAIWAN_ONLY) => {
   try {
     const { data } = await throttled(() =>
       axios.get(NOMINATIM_URL, {
         params: {
           q: query,
           format: 'jsonv2',
-          countrycodes: 'tw',
           limit: SEARCH_LIMIT,
           addressdetails: 1,
           'accept-language': 'zh-TW',
-          viewbox: VIEWBOX,
+          ...options,
         },
         headers: { 'User-Agent': USER_AGENT },
         timeout: TIMEOUT_MS,
@@ -106,9 +110,9 @@ const request = async (query) => {
   }
 }
 
-// 回傳找到的地點 [{ latitude, longitude, name, district, label, kind, city, importance, station }]
+// 回傳找到的地點 [{ latitude, longitude, name, district, area, label, kind, city, importance, station }]
 const search = async (query) => {
-  const data = await request(query)
+  const data = await searchOsm(query)
   return data.map((place) => {
     // 顯示給使用者確認的名稱，例如「板橋車站（新北市板橋區）」
     const { address = {} } = place
@@ -120,6 +124,7 @@ const search = async (query) => {
       longitude: Number(place.lon),
       name,
       district: district || (address.city ?? address.county ?? ''),
+      area,
       label: area && area !== name ? `${name}（${area}）` : name,
       kind: kindOf(place),
       station: isStation(place),
@@ -157,17 +162,20 @@ const findPlaces = async (query) => {
 }
 
 // 從找到的地點裡挑出不同的地點，最多 MAX_CHOICES 個；第一個是最符合的
-export const pickPlaces = (results) => {
+// sameKm 內的算同一個地點；知名度不到第一個的 minRatio 倍的不列出
+export const pickPlaces = (
+  results,
+  { sameKm = SAME_PLACE_KM, minRatio = MIN_IMPORTANCE_RATIO } = {},
+) => {
   const top = results[0]
   if (!top) return []
   const picked = []
   for (const place of results) {
-    if (place.importance < top.importance * MIN_IMPORTANCE_RATIO) continue
+    if (place.importance < top.importance * minRatio) continue
     const isSame = picked.some((other) => {
       return (
         other.label === place.label ||
-        distance(other.latitude, other.longitude, place.latitude, place.longitude, 'K') <=
-          SAME_PLACE_KM
+        distance(other.latitude, other.longitude, place.latitude, place.longitude, 'K') <= sameKm
       )
     })
     if (!isSame) picked.push(place)

@@ -7,7 +7,13 @@ test('打招呼：介紹能查什麼，附上查詢按鈕', () => {
   assert.match(hello.text, /^你好！/)
   assert.match(templateGreeting('morning').text, /^早安！/)
   const labels = hello.quickReply.items.map((item) => item.action.label)
-  assert.deepEqual(labels, ['查詢附近汽車停車場', '查詢附近機車停車場', '查詢附近公車', '使用說明'])
+  assert.deepEqual(labels, [
+    '查詢附近汽車停車場',
+    '查詢附近機車停車場',
+    '查詢附近公車',
+    '查詢天氣',
+    '使用說明',
+  ])
   for (const item of hello.quickReply.items) {
     // 按鈕送出的文字就是按鈕上的字，而且不超過 LINE 的 20 字限制
     assert.equal(item.action.text, item.action.label)

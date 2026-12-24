@@ -4,7 +4,16 @@ import { estimateFee, summarizeFee, summarizeMotorFee } from '../utils/parkingFe
 import { refreshAction } from '../utils/refresh.js'
 import { coords, shareUri } from '../utils/share.js'
 import tdxCredit from './tdxCredit.js'
-import { cardHeader, footerButton, GRAY, lined, listHeading, SOLID, THEMES } from './theme.js'
+import {
+  cardHeader,
+  footerButton,
+  GRAY,
+  infoRow,
+  lined,
+  listHeading,
+  SOLID,
+  THEMES,
+} from './theme.js'
 
 const THEME = THEMES.parking
 
@@ -69,20 +78,6 @@ const estimateText = (payment, hours) => {
 
 // 有充電樁的停車場多一個標籤
 const CHARGING = { text: '⚡ 充電樁', color: '#00796B', background: '#E0F2F1' }
-
-const row = (label, text) => {
-  return {
-    type: 'box',
-    layout: 'baseline',
-    spacing: 'sm',
-    paddingTop: '8px',
-    paddingBottom: '8px',
-    contents: [
-      { type: 'text', text: label, color: GRAY, size: 'sm', flex: 2 },
-      { type: 'text', text, wrap: true, color: '#212121', size: 'sm', flex: 6 },
-    ],
-  }
-}
 
 // 剩餘車位用大字；剩餘比總車位多（資料有誤）時不顯示總車位，避免看起來矛盾
 const HIDDEN_SPACES = {
@@ -243,9 +238,9 @@ export default (value, query, kind = 'parking') => {
     ),
     ...lined([
       spaces,
-      row(fee.label, fee.text),
-      ...(estimate ? [row('估算', estimate)] : []),
-      ...(hours ? [row('營業', hours)] : []),
+      infoRow(fee.label, fee.text),
+      ...(estimate ? [infoRow('估算', estimate)] : []),
+      ...(hours ? [infoRow('營業', hours)] : []),
     ]),
   ]
   if (value.source === 'tdx') body.push(tdxCredit())

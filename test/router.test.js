@@ -229,7 +229,7 @@ test('使用說明、加入好友：回覆使用說明', async () => {
 test('打招呼、看不懂的文字、貼圖：一對一聊天時回覆，群組裡不插話', async () => {
   assert.equal(
     textOf(only(await sendText(newUser(), '謝謝'))),
-    '不客氣！要查停車場或公車時再找我。',
+    '不客氣！要查停車場、公車或天氣時再找我。',
   )
   assert.equal(only(await sendText(newUser(), '西門町')).text, '要查「西門町」附近的什麼？')
   assert.match(only(await sendText(newUser(), 'asdf')).text, /^我可以幫你查附近的停車場和公車/)
@@ -245,6 +245,9 @@ test('打招呼、看不懂的文字、貼圖：一對一聊天時回覆，群�
 test('「謝謝」不會被當成地名：等待傳位置時也回覆不客氣，仍然可以接著傳位置', async () => {
   const user = newUser()
   await sendText(user, '查詢附近公車')
-  assert.equal(textOf(only(await sendText(user, '謝謝'))), '不客氣！要查停車場或公車時再找我。')
+  assert.equal(
+    textOf(only(await sendText(user, '謝謝'))),
+    '不客氣！要查停車場、公車或天氣時再找我。',
+  )
   assert.match(allText(only(await sendLocation(user, 25.0478, 121.517))), /公車/)
 })

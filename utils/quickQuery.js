@@ -1,5 +1,5 @@
-// 一句話查詢：使用者直接輸入「台北101 停車場」「板橋車站附近的公車」，不用先按選單
-// 回傳 { kind, place, sort }：kind 是 parking、motor（機車停車場）、street 或 bus；place 是地名，沒有地名時是空字串；
+// 一句話查詢：使用者直接輸入「台北101 停車場」「板橋車站附近的公車」「東京天氣」，不用先按選單
+// 回傳 { kind, place, sort }：kind 是 parking、motor（機車停車場）、street、bus 或 weather（天氣）；place 是地名，沒有地名時是空字串；
 // sort 是句子裡的排序條件（「便宜」是 cheap、「有空位」是 available），沒有就不會有這個欄位
 // 文字裡沒有查詢的關鍵字時回傳 null（當作一般聊天，不回覆）
 
@@ -63,12 +63,46 @@ const tidy = (text) => {
   return text.replace(/\s+/g, ' ').trim().replace(PREFIX, '').replace(SUFFIX, '').trim()
 }
 
+// 天氣查詢，例如「東京天氣」「天氣 東京」「明天台北的天氣如何」；只有「天氣」時 place 是空字串
+// 聊天很常提到天氣，所以要整句都是在問天氣才算：「今天天氣真好」「天氣好熱」不是查詢，回傳 null
+const WEATHER_WORD = /天氣預報|天氣|氣溫/
+const WEATHER_ASK =
+  /^(的)?(預報|概況|狀況|情況|資訊)?(如何|怎麼樣|怎樣|怎麼|好嗎|好不好|幾度|多少)?(呢|嗎|啊|呀)?[?？!！。~～\s]*$/
+// 時間：卡片本來就有今天與未來幾天，所以直接拿掉
+const TIME_WORDS =
+  '(?:今天|今日|今晚|明天|明日|後天|現在|目前|最近|這幾天|這週|這周|本週|下週|週末|周末|早上|下午|晚上|未來)'
+const TIME_BEFORE = new RegExp(`^(?:${TIME_WORDS}(?:的)?\\s*)+`)
+const TIME_AFTER = new RegExp(`(?:\\s*${TIME_WORDS}(?:的)?)+$`)
+// 沒有說出地名的地方：請使用者傳位置
+const HERE = /^(這|那)(裡|裏|邊|兒)?$|^(外面|戶外|附近|當地)$/
+// 「好天氣」「什麼天氣」「這種天氣」：在聊天，不是地名
+const NOT_WEATHER_PLACE = /什麼|甚麼|怎麼|^(這|那)(種|樣|個)/
+
+const parseWeather = (text) => {
+  const match = WEATHER_WORD.exec(text)
+  if (!match) return null
+  const before = tidy(text.slice(0, match.index))
+  const rest = text.slice(match.index + match[0].length)
+  let place
+  if (WEATHER_ASK.test(rest)) place = before
+  // 地名寫在後面時，中間要有空白，例如「天氣 東京」
+  else if (!before && /^\s/.test(rest)) place = tidy(rest)
+  else return null
+
+  place = tidy(place.replace(TIME_BEFORE, '').replace(TIME_AFTER, ''))
+  if (!place || HERE.test(place)) return { kind: 'weather', place: '' }
+  if (NOT_WEATHER_PLACE.test(place) || place.length < 2) return null
+  return { kind: 'weather', place: NOT_PLACE.test(place) ? '' : place }
+}
+
 // 想看使用說明的訊息，例如「說明」「怎麼用」「help」
 const HELP =
   /^(使用)?(說明|教學)$|^(怎麼|如何)(用|使用|查詢?)[?？]?$|^(help|幫助|功能|指令)$|^[?？]$/i
 export const isHelpRequest = (input) => HELP.test((input ?? '').trim())
 
 export const parseQuickQuery = (input) => {
+  const weather = parseWeather((input ?? '').trim())
+  if (weather) return weather
   const { sorts, rest: text } = takeSorts((input ?? '').trim())
   for (const [keyword, kind] of KEYWORDS) {
     const at = text.indexOf(keyword)
