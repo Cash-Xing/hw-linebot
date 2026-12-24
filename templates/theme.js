@@ -1,9 +1,9 @@
 import { iconUrl } from '../utils/icons.js'
 
-// 卡片的配色，和圖文選單一致：停車場紫藍色、公車橘色
-// strong 是重點文字的顏色，白底上的對比在 4.5 以上（圖文選單的亮橘色 #EF6C00 只有 3.1，所以公車用比較深的橘色）；
+// 卡片與圖文選單共用的配色：停車場紫藍色、公車橘色（改了漸層，要重新產生圖文選單的圖片並重新設定選單）
+// strong 是重點文字的顏色，白底上的對比在 4.5 以上（亮橘色 #EF6C00 只有 3.1，所以公車用比較深的橘色）；
 // panel 是內容區塊的淡底色
-// gradient 是標頭與主要按鈕的漸層，有三個顏色：亮的顏色只在左上角（標頭的圖示後面），文字都在比較深的那一段，
+// gradient 是標頭、主要按鈕與圖文選單的漸層，有三個顏色：亮的顏色只在左上角（標頭的圖示後面），文字都在比較深的那一段，
 // 白字才看得清楚
 export const THEMES = {
   parking: {
@@ -33,14 +33,17 @@ export const SOLID = {
   blue: { color: '#FFFFFF', background: '#1565C0' },
 }
 
-// 左上到右下的漸層，中間的顏色在 25% 的位置
+// 漸層中間那個顏色的位置（圖文選單的圖片也用這個）
+export const GRADIENT_CENTER = '25%'
+
+// 左上到右下的漸層
 const gradientOf = ({ gradient: [startColor, centerColor, endColor] }) => {
   return {
     type: 'linearGradient',
     angle: '135deg',
     startColor,
     centerColor,
-    centerPosition: '25%',
+    centerPosition: GRADIENT_CENTER,
     endColor,
   }
 }

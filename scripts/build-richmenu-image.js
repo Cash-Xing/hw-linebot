@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Resvg } from '@resvg/resvg-js'
+import { GRADIENT_CENTER, THEMES } from '../templates/theme.js'
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 
@@ -13,19 +14,19 @@ const WIDTH = 2500
 const HEIGHT = 1200
 const CELL = WIDTH / 2
 
-// 文字要和 scripts/setup-richmenu.js 的按鈕一致；顏色和卡片標頭一致
+// 文字要和 scripts/setup-richmenu.js 的按鈕一致；漸層直接用卡片標頭的（templates/theme.js）
 const cells = [
   {
     art: 'parking',
     label: '查詢附近汽車停車場',
     subtitle: '即時空位・收費・營業時間',
-    colors: ['#7986CB', '#3F51B5'],
+    gradient: THEMES.parking.gradient,
   },
   {
     art: 'bus',
     label: '查詢附近公車',
     subtitle: '到站時間・路線動態',
-    colors: ['#FFB74D', '#F57C00'],
+    gradient: THEMES.bus.gradient,
   },
 ]
 
@@ -54,15 +55,17 @@ const LABEL_SIZE = 104
 const SUBTITLE_Y = 1042
 const SUBTITLE_SIZE = 56
 
-const cellSvg = ({ art, label, subtitle, colors }, index) => {
+const cellSvg = ({ art, label, subtitle, gradient }, index) => {
   const x = index * CELL
   const cx = x + CELL / 2
   const cardX = cx - CARD / 2
+  const [startColor, centerColor, endColor] = gradient
   return `
     <defs>
       <linearGradient id="bg${index}" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="${colors[0]}" />
-        <stop offset="1" stop-color="${colors[1]}" />
+        <stop offset="0" stop-color="${startColor}" />
+        <stop offset="${GRADIENT_CENTER}" stop-color="${centerColor}" />
+        <stop offset="1" stop-color="${endColor}" />
       </linearGradient>
       <clipPath id="card${index}">
         <rect x="${cardX}" y="${CARD_Y}" width="${CARD}" height="${CARD}" rx="${CARD_RADIUS}" />
@@ -82,7 +85,7 @@ const cellSvg = ({ art, label, subtitle, colors }, index) => {
     <g clip-path="url(#card${index})">${artImage(art, cardX, CARD_Y, CARD, MENU_CROP)}</g>
     <text x="${cx}" y="${LABEL_Y}" fill="#FFFFFF" font-size="${LABEL_SIZE}" text-anchor="middle"
       font-family="Microsoft JhengHei, sans-serif" font-weight="bold" letter-spacing="6">${label}</text>
-    <text x="${cx}" y="${SUBTITLE_Y}" fill="#FFFFFF" fill-opacity="0.85" font-size="${SUBTITLE_SIZE}"
+    <text x="${cx}" y="${SUBTITLE_Y}" fill="#FFFFFF" font-size="${SUBTITLE_SIZE}"
       text-anchor="middle" font-family="Microsoft JhengHei, sans-serif" letter-spacing="3">${subtitle}</text>`
 }
 
