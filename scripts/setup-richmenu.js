@@ -11,7 +11,7 @@ const IMAGE_PATH = fileURLToPath(new URL('../richmenu/richmenu.png', import.meta
 const API = 'https://api.line.me/v2/bot'
 const DATA_API = 'https://api-data.line.me/v2/bot'
 
-// 圖片是 2500 x 1200（LINE 的中型選單），左右各一格；要和 scripts/build-richmenu-image.js 一致
+// 圖片是 2500 x 1200（LINE 的中型選單），三格；位置與順序要和 scripts/build-richmenu-image.js 一致
 const body = {
   size: { width: 2500, height: 1200 },
   selected: true,
@@ -19,12 +19,16 @@ const body = {
   chatBarText: '功能選單',
   areas: [
     {
-      bounds: { x: 0, y: 0, width: 1250, height: 1200 },
+      bounds: { x: 0, y: 0, width: 833, height: 1200 },
       action: { type: 'message', label: '查詢附近汽車停車場', text: '查詢附近汽車停車場' },
     },
     {
-      bounds: { x: 1250, y: 0, width: 1250, height: 1200 },
+      bounds: { x: 833, y: 0, width: 834, height: 1200 },
       action: { type: 'message', label: '查詢附近公車', text: '查詢附近公車' },
+    },
+    {
+      bounds: { x: 1667, y: 0, width: 833, height: 1200 },
+      action: { type: 'message', label: '查詢天氣', text: '查詢天氣' },
     },
   ],
 }

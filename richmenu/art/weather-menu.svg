@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE082" />
+      <stop offset="0.5" stop-color="#FFC107" />
+      <stop offset="1" stop-color="#FF9800" />
+    </linearGradient>
+    <linearGradient id="cloud" gradientUnits="userSpaceOnUse" x1="420" y1="330" x2="560" y2="730">
+      <stop offset="0" stop-color="#81D4FA" />
+      <stop offset="0.5" stop-color="#29A3E0" />
+      <stop offset="1" stop-color="#0277BD" />
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4FC3F7" />
+      <stop offset="1" stop-color="#0277BD" />
+    </linearGradient>
+    <g id="cloudShape">
+      <circle cx="345" cy="590" r="118" />
+      <circle cx="500" cy="500" r="168" />
+      <circle cx="678" cy="582" r="126" />
+      <rect x="345" y="560" width="333" height="148" />
+    </g>
+    <path id="raindrop" d="M0-52C22-18 34 0 34 20A34 34 0 0 1-34 20C-34 0-22-18 0-52z" />
+  </defs>
+  <rect width="1024" height="1024" fill="#FEFEFE" />
+  <g transform="translate(-52 0)">
+    <g stroke="#FFB300" stroke-width="30" stroke-linecap="round" transform="translate(664 368)">
+      <path
+        d="M0-196v-46M139-139l32-32M196 0h46M-139-139l-32-32M-75-181l-18-43M75-181l18-43M181-75l43-18M181 75l43 18"
+      />
+    </g>
+    <circle cx="664" cy="368" r="150" fill="url(#sun)" />
+    <use href="#cloudShape" fill="#FEFEFE" stroke="#FEFEFE" stroke-width="40" />
+    <use href="#cloudShape" fill="url(#cloud)" />
+    <g fill="none" stroke="#FFFFFF" stroke-linecap="round">
+      <path d="M392 452a130 130 0 0 1 96-68" stroke-opacity="0.6" stroke-width="26" />
+      <path d="M268 566a82 82 0 0 1 36-44" stroke-opacity="0.5" stroke-width="20" />
+    </g>
+    <g fill="url(#drop)">
+      <use href="#raindrop" x="372" y="806" />
+      <use href="#raindrop" x="512" y="846" />
+      <use href="#raindrop" x="652" y="806" />
+    </g>
+  </g>
+</svg>

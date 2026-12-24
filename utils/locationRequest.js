@@ -33,7 +33,7 @@ export const lastLocation = (userId) => {
   return saved && Date.now() - saved.time < LAST_LOCATION_MS ? saved.location : null
 }
 
-// 汽車、機車停車場可以直接切換：圖文選單只有「查詢附近汽車停車場」，騎機車的人從這裡改查機車停車場
+// 汽車、機車停車場可以直接切換：圖文選單的停車場是「查詢附近汽車停車場」，騎機車的人從這裡改查機車停車場
 // 按了會送出對應的查詢指令，再請使用者傳位置
 const SWITCH_KINDS = {
   parking: { label: '改查機車停車場', text: '查詢附近機車停車場' },
