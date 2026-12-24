@@ -2,6 +2,8 @@ import { iconUrl } from '../utils/icons.js'
 
 // 卡片的配色，和圖文選單一致：停車場紫藍色、公車橘色
 // main 是按鈕與重點文字的顏色，gradient 是標頭的漸層，panel 是內容區塊的淡底色
+// 公車的 strong 是比較深的橘色，用在公車卡片的文字與按鈕：圖文選單的亮橘色（main）配白色對比只有 3.1，不夠清楚
+// 公車標頭的漸層也比圖文選單深一點，白字才看得清楚，但仍然看得出是橘色；subtitle 是標頭第二行字的顏色
 export const THEMES = {
   parking: {
     icon: 'parking',
@@ -13,7 +15,9 @@ export const THEMES = {
   bus: {
     icon: 'bus',
     main: '#EF6C00',
-    gradient: ['#FFB74D', '#F57C00'],
+    strong: '#C65200',
+    gradient: ['#E66400', '#CC5500'],
+    subtitle: '#FFFFFF',
     panel: '#FFF8F0',
     highlight: '#FFF3E0',
   },
@@ -80,7 +84,15 @@ export const cardHeader = (theme, title, subtitle, share = null) => {
         contents: [
           { type: 'text', text: title, color: '#FFFFFF', size: 'md', weight: 'bold', wrap: true },
           ...(subtitle
-            ? [{ type: 'text', text: subtitle, color: '#FFFFFFDD', size: 'xs', wrap: true }]
+            ? [
+                {
+                  type: 'text',
+                  text: subtitle,
+                  color: theme.subtitle ?? '#FFFFFFDD',
+                  size: 'xs',
+                  wrap: true,
+                },
+              ]
             : []),
         ],
       },

@@ -5,6 +5,7 @@ import tdxCredit from './tdxCredit.js'
 import { cardHeader, panel, THEMES } from './theme.js'
 
 const THEME = THEMES.bus
+const GRAY = '#616161'
 
 // 路線詳細：使用者所在的站之前的幾站與之後的幾站，標出公車的位置
 // value 是 { route, destination, headline, rows, hiddenBefore, at, source }
@@ -19,8 +20,22 @@ const stopRow = (row) => {
     cornerRadius: 'md',
     ...(row.isCurrent ? { backgroundColor: '#FFFFFF' } : {}),
     contents: [
-      // 公車正在開往這一站
-      { type: 'text', text: row.hasBus ? '🚌' : '・', size: 'sm', flex: 0, color: '#BBBBBB' },
+      // 公車正在開往這一站；記號的寬度固定，站名才會對齊
+      {
+        type: 'box',
+        layout: 'vertical',
+        flex: 0,
+        width: '20px',
+        contents: [
+          {
+            type: 'text',
+            text: row.hasBus ? '🚌' : '・',
+            size: 'sm',
+            align: 'center',
+            color: GRAY,
+          },
+        ],
+      },
       {
         type: 'text',
         text: row.isCurrent ? `${row.name}（你在這站）` : row.name,
@@ -28,7 +43,7 @@ const stopRow = (row) => {
         flex: 1,
         wrap: true,
         weight: row.isCurrent ? 'bold' : 'regular',
-        color: row.isAfter ? '#AAAAAA' : '#333333',
+        color: row.isAfter ? GRAY : '#212121',
       },
       ...(row.eta ? [etaPill(row)] : []),
     ],
@@ -43,7 +58,7 @@ export default (value, params) => {
       type: 'text',
       text: `⋯ 前面還有 ${value.hiddenBefore} 站`,
       size: 'xxs',
-      color: '#AAAAAA',
+      color: GRAY,
     })
   }
 
@@ -53,6 +68,8 @@ export default (value, params) => {
     body: {
       type: 'box',
       layout: 'vertical',
+      paddingAll: '16px',
+      paddingBottom: '8px',
       contents: [
         { type: 'text', text: value.headline, weight: 'bold', size: 'md', wrap: true },
         // 首末班時間（只有雙北的路線有）
@@ -68,7 +85,7 @@ export default (value, params) => {
                   .join('・')
                   .concat(`（${value.times.label}）`),
                 size: 'xs',
-                color: '#888888',
+                color: GRAY,
                 margin: 'sm',
               },
             ]
@@ -78,8 +95,8 @@ export default (value, params) => {
           type: 'text',
           text: `到站時間更新於 ${formatTime(value.at)}・🚌 是公車正在開往的站`,
           size: 'xxs',
-          color: '#aaaaaa',
-          margin: 'lg',
+          color: GRAY,
+          margin: 'md',
           wrap: true,
         },
         ...(value.source === 'tdx' ? [tdxCredit()] : []),
@@ -92,7 +109,7 @@ export default (value, params) => {
         {
           type: 'button',
           style: 'primary',
-          color: THEME.main,
+          color: THEME.strong,
           height: 'sm',
           action: routeAction(params, `重新整理 ${title}`, '重新整理'),
         },

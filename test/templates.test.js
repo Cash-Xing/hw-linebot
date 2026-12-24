@@ -99,9 +99,54 @@ test('到站時間的標籤：進站中、5 分鐘內、其他、沒有班次的
   }
 })
 
+test('公車站牌：每列的到站標籤一樣寬，路線與方向才會對齊', () => {
+  const buses = [
+    { ...bus(0), seconds: 30, eta: '進站中' },
+    { ...bus(1), seconds: 8160, eta: '136 分' },
+    { route: '265', destination: '往 土城', status: '末班已過', eta: '末班已過' },
+  ]
+  const card = templateBus(stop(3, { buses }), { location, etaAt: 0 })
+  const rows = card.body.contents.filter((node) => node.contents?.length === 3)
+  assert.equal(rows.length, 3)
+  assert.deepEqual([...new Set(rows.map((row) => row.contents[2].width))], ['64px'])
+  // 列與列之間都有細線
+  assert.equal(card.body.contents.filter((node) => node.type === 'separator').length, 4)
+})
+
+test('公車站牌：卡片白底上的文字與主要按鈕，對比都在 4.5 以上', () => {
+  const buses = [
+    bus(1),
+    { route: '265', destination: '往 土城', status: '末班已過', eta: '末班已過' },
+  ]
+  const card = templateBus(stop(2, { buses, hidden: 3, routeCount: 5 }), { location, etaAt: 0 })
+  const colors = []
+  const walk = (node) => {
+    // 有自己底色的區塊（到站標籤）另外檢查
+    if (node.backgroundColor) return
+    if (node.type === 'text' || node.type === 'button') colors.push(node.color)
+    node.contents?.forEach(walk)
+  }
+  walk(card.body)
+  colors.push(card.footer.contents.find((node) => node.style === 'primary').color)
+  assert.ok(colors.length > 8)
+  for (const color of colors) assert.ok(contrast(color, '#FFFFFF') >= 4.5, color)
+  const ended = etaPill(buses[1])
+  assert.ok(contrast(ended.contents[0].color, ended.backgroundColor) >= 4.5)
+})
+
+test('公車站牌：地址自己一行，班車數放在清單的標題列', () => {
+  const card = templateBus(stop(3), { location, etaAt: 0 })
+  assert.ok(texts(card).includes('"text":"羅斯福路4段74號(向北)"'))
+  assert.ok(texts(card).includes('"text":"共 3 班車在路上"'))
+  const empty = templateBus(stop(0), { location, etaAt: 0 })
+  assert.ok(texts(empty).includes('"text":"目前沒有這個站牌的到站資訊"'))
+  assert.doesNotMatch(JSON.stringify(empty), /班車在路上|點路線看詳細/)
+})
+
 test('看全部路線：列出 30 筆時，卡片仍在 LINE 的 30 KB 上限內', () => {
   const card = templateBus(stop(30), { location: { ...location, stop: '1001234' }, etaAt: 0 })
-  assert.ok(Buffer.byteLength(JSON.stringify(card)) < 30 * 1024)
+  // 上限是 30 KB，留 2 KB 給比較長的路線名稱
+  assert.ok(Buffer.byteLength(JSON.stringify(card)) < 28 * 1024)
 })
 
 const place = (extra = {}) => ({
