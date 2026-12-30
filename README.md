@@ -8,15 +8,15 @@
 
 <table>
   <tr>
-    <th>好友 ID</th>
+    <th>好友名稱</th>
     <th>QR Code</th>
   </tr>
   <tr>
     <td>
-      <code><b>@285aqwwm</b></code><br><br>
-      <a href="https://line.me/R/ti/p/@285aqwwm">👉 手機點這裡直接加好友</a>
+      <b>每次都想呼喊你的名字</b><br><br>
+      <a href="https://line.me/R/ti/p/@285aqwwm">👉 手機點這裡加「每次都想呼喊你的名字」為好友</a>
     </td>
-    <td><img src="docs/images/line-qrcode.png" width="180" alt="加入好友的 QR Code，好友 ID 是 @285aqwwm"></td>
+    <td><img src="docs/images/line-qrcode.png" width="180" alt="加入好友的 QR Code：每次都想呼喊你的名字"></td>
   </tr>
 </table>
 
