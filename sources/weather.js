@@ -2,19 +2,26 @@
 // - OpenWeather：主要來源，要設定 OPENWEATHER_API_KEY（免費方案每分鐘 60 次、每月 100 萬次，資料採 ODbL 授權）
 // - Open-Meteo：不用金鑰，OpenWeather 沒有設定金鑰或抓不到時使用。免費版只能用在非商業用途，
 //   而且照 IP 位址限制次數，條款說 Render 這類共用 IP 的主機可能提早被限制，所以不當主要來源
+import { realtimeAqi } from '../utils/aqi.js'
 import { createCache } from '../utils/cached.js'
 import { getData } from '../utils/http.js'
 import { recordFailure, recordSuccess, registerSource } from '../utils/sourceStatus.js'
 
 const OPENWEATHER_URL = 'https://api.openweathermap.org/data/2.5'
 const OPENWEATHER_TIMEOUT_MS = 8 * 1000
+// 空氣品質只是附加的資訊，不要為了它等太久
+const AIR_TIMEOUT_MS = 5 * 1000
 const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast'
 
 const OPENWEATHER = 'OpenWeather 天氣'
+const OPENWEATHER_AIR = 'OpenWeather 空氣品質'
 const OPEN_METEO = 'Open-Meteo 天氣（備援）'
 const openWeatherKey = () => process.env.OPENWEATHER_API_KEY?.trim()
 // 沒有設定金鑰時不列在 GET /health，才不會一直顯示「還沒抓過」
-if (openWeatherKey()) registerSource(OPENWEATHER)
+if (openWeatherKey()) {
+  registerSource(OPENWEATHER)
+  registerSource(OPENWEATHER_AIR)
+}
 registerSource(OPEN_METEO)
 
 // 同一個地點（約 1 公里內）10 分鐘內不重抓
@@ -263,10 +270,46 @@ const tracked = async (name, load) => {
   }
 }
 
+// 空氣品質：抓過去 12 小時每小時的濃度（1 次呼叫）換算成 AQI；抓不到時回傳 null，天氣照常顯示
+// 不用 OpenWeather 自己的指數：它只有 1～5 級，和台灣常見的 0～500 不同
+const AIR_HOURS = 12
+export const parseAir = (data, now = Date.now()) => {
+  const records = (data.list ?? []).map(({ dt, components = {} }) => ({
+    at: dt * 1000,
+    pm25: components.pm2_5,
+    pm10: components.pm10,
+    o3: components.o3,
+    no2: components.no2,
+    so2: components.so2,
+    co: components.co,
+  }))
+  return realtimeAqi(records, now)
+}
+const loadAir = async ({ latitude, longitude }) => {
+  try {
+    const end = Math.floor(Date.now() / 1000)
+    const start = end - (AIR_HOURS + 1) * 60 * 60
+    const data = await tracked(OPENWEATHER_AIR, () => {
+      return getData(`${OPENWEATHER_URL}/air_pollution/history`, {
+        params: { lat: latitude, lon: longitude, start, end, appid: openWeatherKey() },
+        timeout: AIR_TIMEOUT_MS,
+      })
+    })
+    return parseAir(data)
+  } catch (error) {
+    console.error('空氣品質抓取失敗，天氣卡片不顯示 AQI', error.message)
+    return null
+  }
+}
+
 const load = async (location) => {
   if (openWeatherKey() && Date.now() >= pausedUntil) {
     try {
-      return await tracked(OPENWEATHER, () => loadOpenWeather(location))
+      const [weather, aqi] = await Promise.all([
+        tracked(OPENWEATHER, () => loadOpenWeather(location)),
+        loadAir(location),
+      ])
+      return { ...weather, aqi }
     } catch (error) {
       pausedUntil = Date.now() + PAUSE_MS
       console.error('OpenWeather 抓取失敗，改用 Open-Meteo', error.message)
@@ -275,7 +318,8 @@ const load = async (location) => {
   return tracked(OPEN_METEO, () => loadOpenMeteo(location))
 }
 
-// 回傳 { source, offset, observedAt, temp, feels, humidity, wind, rain, condition, hours, days }
+// 回傳 { source, offset, observedAt, temp, feels, humidity, wind, rain, condition, hours, days, aqi }
+// aqi 是 { value, text, icon }（見 utils/aqi.js），抓不到或用 Open-Meteo 時沒有
 // offset 是當地和 UTC 的時差（秒）；rain 是未來 12 小時最高的降雨機率（%），沒有資料時是 null
 // hours 是未來 12 小時每 3 小時的 { at, temp, rain, condition }，at 是毫秒
 // days 是每天的 { date, min, max, rain, condition }；兩個來源都抓不到時拋出錯誤

@@ -9,6 +9,7 @@ const CREDITS = {
   openweather: { text: '天氣資料：OpenWeather', uri: 'https://openweathermap.org/' },
   'open-meteo': { text: '天氣資料：Open-Meteo.com', uri: 'https://open-meteo.com/' },
 }
+const AQI_NOTE = 'AQI 由模型資料推算，不是測站實測值'
 const OSM_CREDIT = {
   text: '地點資料 © OpenStreetMap 貢獻者',
   uri: 'https://www.openstreetmap.org/copyright',
@@ -165,7 +166,7 @@ export const weatherSummary = (weather, place) => {
 // weather 是 sources/weather.js 的 loadWeather 回傳的資料；place 是 { name, area, osm }
 // query 是查詢的位置，給「重新整理」用；now 是現在的時間（測試用）
 export default (weather, place, query, now = Date.now()) => {
-  const { offset, observedAt, humidity, wind, rain } = weather
+  const { offset, observedAt, humidity, wind, rain, aqi } = weather
   const today = localDate(now, offset)
   // 資料快取 10 分鐘，已經過去的時段不列
   const hours = (weather.hours ?? []).filter((hour) => hour.at > now)
@@ -199,6 +200,7 @@ export default (weather, place, query, now = Date.now()) => {
         ...lined([
           nowBlock(weather),
           infoRow('降雨', rainText(rain)),
+          ...(aqi ? [infoRow('空氣', `${aqi.icon} AQI 約 ${aqi.value}・${aqi.text}`)] : []),
           infoRow('濕度', percent(humidity)),
           infoRow('風速', windText(wind)),
         ]),
@@ -212,6 +214,9 @@ export default (weather, place, query, now = Date.now()) => {
             ]
           : []),
         creditLine(CREDITS[weather.source]),
+        ...(aqi
+          ? [{ type: 'text', text: AQI_NOTE, size: 'xxs', color: GRAY, margin: 'xs', wrap: true }]
+          : []),
         ...(place.osm ? [{ ...creditLine(OSM_CREDIT), margin: 'xs' }] : []),
       ],
     },

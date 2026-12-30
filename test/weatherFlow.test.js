@@ -2,7 +2,7 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { allText, buttonsOf, cardsOf, fakeApis, httpError, offline } from './helpers/fakeApis.js'
-import { openMeteoData, openWeatherData } from './helpers/weatherData.js'
+import { airData, openMeteoData, openWeatherData } from './helpers/weatherData.js'
 
 process.env.OPENWEATHER_API_KEY = 'test-key'
 
@@ -35,6 +35,7 @@ const WORLD = {
   布萊頓: [osm('布莱顿', 'gb', 50.82, -0.14, 0.65)],
 }
 let openWeather = () => openWeatherData()
+let air = () => airData()
 let openMeteo = () => openMeteoData()
 const asked = []
 const requests = fakeApis({
@@ -46,6 +47,7 @@ const requests = fakeApis({
     asked.push(options.params)
     return openWeather().current
   },
+  'openweathermap.org/data/2.5/air_pollution/history': () => air(),
   'openweathermap.org/data/2.5/forecast': () => openWeather().forecast,
   'api.open-meteo.com': (options) => {
     asked.push(options.params)
@@ -86,6 +88,23 @@ test('「東京天氣」：內建的城市直接查，不用問 OpenStreetMap', 
   assert.equal(asked.at(-1).appid, 'test-key')
   // 查別的地方的天氣，不能變成停車場、公車「用上次的位置」
   assert.equal(lastLocation(user), null)
+})
+
+test('空氣品質：顯示 AQI 並說明是推算的；抓不到時天氣照常顯示', async () => {
+  const [reply] = await sendText(newUser(), '曼谷天氣')
+  const text = allText(cardsOf(reply)[0])
+  assert.match(text, /🟡 AQI 約 72・普通/)
+  assert.match(text, /不是測站實測值/)
+  air = () => {
+    throw httpError(500)
+  }
+  const [without] = await sendText(newUser(), '巴黎天氣')
+  air = () => airData()
+  assert.match(allText(cardsOf(without)[0]), /天氣資料：OpenWeather/)
+  assert.doesNotMatch(allText(cardsOf(without)[0]), /AQI/)
+  // 空氣品質抓不到，不會讓天氣改用備援
+  assert.equal(sourceStatus()['OpenWeather 天氣'].state, '正常')
+  assert.equal(sourceStatus()['OpenWeather 空氣品質'].state, '抓不到')
 })
 
 test('10 分鐘內查同一個地方：用快取，不重抓', async () => {

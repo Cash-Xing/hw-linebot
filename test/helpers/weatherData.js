@@ -61,3 +61,20 @@ export const openMeteoData = () => ({
     precipitation_probability_max: [100, 100, 64, 8, 0],
   },
 })
+
+// OpenWeather 空氣品質：最近 13 小時每小時一筆
+export const airData = (components = {}, now = Date.now()) => {
+  const hour = 60 * 60
+  const last = Math.floor(now / 1000 / hour) * hour
+  return {
+    coord: { lon: 139.69, lat: 35.69 },
+    list: Array.from({ length: 13 }, (_, i) => ({
+      dt: last - (12 - i) * hour,
+      main: { aqi: 2 },
+      components: {
+        ...{ co: 200, no: 0, no2: 10, o3: 40, so2: 5, pm2_5: 20, pm10: 25, nh3: 0 },
+        ...components,
+      },
+    })),
+  }
+}
