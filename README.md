@@ -13,10 +13,10 @@
   </tr>
   <tr>
     <td>
-      <b>每次都想呼喊你的名字</b><br><br>
-      <a href="https://line.me/R/ti/p/@285aqwwm">👉 手機點這裡加「每次都想呼喊你的名字」為好友</a>
+      <b>你的貼心小棉襖</b><br><br>
+      <a href="https://line.me/R/ti/p/@285aqwwm">👉 手機點這裡加「你的貼心小棉襖」為好友</a>
     </td>
-    <td><img src="docs/images/line-qrcode.png" width="180" alt="加入好友的 QR Code：每次都想呼喊你的名字"></td>
+    <td><img src="docs/images/line-qrcode.png" width="180" alt="加入好友的 QR Code：你的貼心小棉襖"></td>
   </tr>
 </table>
 
