@@ -239,3 +239,14 @@ test('請使用者傳位置之後打的地名：先拿掉贅字', () => {
   // 整句都是贅字時照原本的文字查
   assert.equal(cleanPlace('在哪'), '在哪')
 })
+
+test('句子裡有「充電」：只看有充電樁的停車場', () => {
+  for (const text of [
+    '台北101 充電停車場',
+    '台北101 有充電樁的停車場',
+    '台北101附近可以充電的停車場',
+  ]) {
+    assert.deepEqual(parseQuickQuery(text), { kind: 'parking', place: '台北101', sort: 'charging' })
+  }
+  assert.equal(parseQuickQuery('手機要充電'), null)
+})

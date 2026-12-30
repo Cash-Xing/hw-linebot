@@ -1,6 +1,6 @@
 // 一句話查詢：使用者直接輸入「台北101 停車場」「板橋車站附近的公車」「東京天氣」，不用先按選單
 // 回傳 { kind, place, sort }：kind 是 parking、motor（機車停車場）、street、bus 或 weather（天氣）；place 是地名，沒有地名時是空字串；
-// sort 是句子裡的排序條件（「便宜」是 cheap、「有空位」是 available），沒有就不會有這個欄位
+// sort 是句子裡的排序條件（「便宜」是 cheap、「有空位」是 available、「充電」是 charging），沒有就不會有這個欄位
 // 文字裡沒有查詢的關鍵字時回傳 null（當作一般聊天，不回覆）
 
 // 關鍵字對應的查詢；比較長的寫在前面，避免「路邊停車格」「機車停車場」被當成「停車」
@@ -44,9 +44,10 @@ const NOT_PLACE = /^(我|你|妳|他|她|在|要|想|等|去|搭|坐|哪)/
 const SORT_WORDS = [
   ['cheap', /(最|比較)?(便宜|省錢|平價)(一點|點)?的?/g],
   ['available', /(還有|有)(空位|空車位|車位|位子)的?|空位的?/g],
+  ['charging', /(可以|可|能|有)?(電動車)?充電(樁|站|柱|座)?的?/g],
 ]
 // 每種查詢可以用的排序：機車停車場沒有「最便宜」，公車與路邊停車格沒有排序
-const SORT_KINDS = { parking: ['cheap', 'available'], motor: ['available'] }
+const SORT_KINDS = { parking: ['cheap', 'available', 'charging'], motor: ['available'] }
 
 const takeSorts = (text) => {
   const sorts = []

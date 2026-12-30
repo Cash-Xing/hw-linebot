@@ -10,8 +10,8 @@ import { isSafeRouteName, normalizeRoute } from './routeQuery.js'
 // weather 天氣、line 直接查某條公車路線（一定要有 line）
 const ACTIONS = ['parking', 'motor', 'bus', 'street', 'weather', 'line']
 export const RADII = [1, 3, 5]
-// cheap 最便宜、available 只看有空位；沒有就是照距離
-export const SORTS = ['cheap', 'available']
+// cheap 最便宜、available 只看有空位、charging 只看有充電樁（只有汽車停車場）；沒有就是照距離
+export const SORTS = ['cheap', 'available', 'charging']
 // 停車費試算可以選的時數（小時）
 export const PARKING_HOURS = [1, 2, 3, 5, 8]
 // 站位、站牌、路線的代號：英數字與 -_

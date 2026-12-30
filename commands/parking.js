@@ -46,7 +46,7 @@ const summary = (places) => {
 
 // 排序方式：預設休息中、已滿的排最後，其餘照距離；cheap 照每小時價格的中間值（抓不到價格的排後面，
 // 有估算停車費時照停 hours 小時的估計價格）；
-// available 只留確定有空位、而且不在休息時間的
+// available 只留確定有空位、而且不在休息時間的；charging 只留有充電樁的，照預設的方式排
 // 估算停車費預設停幾小時，以及結果前面的說明
 const DEFAULT_HOURS = 2
 const ESTIMATE_NOTE =
@@ -72,6 +72,7 @@ const hiddenNotes = (places, sort) => {
 const SORT_NOTES = {
   cheap: '依每小時價格由低到高排列（分時段計費的取中間值，抓不到價格的排在後面）',
   available: '只列出目前確定有空位、不在休息時間的停車場',
+  charging: '只列出有充電樁的停車場（充電樁有沒有人在用、能不能用，請以現場為準）',
 }
 const pickPlaces = (places, sort, hours = null) => {
   if (sort === 'available') {
@@ -90,7 +91,8 @@ const pickPlaces = (places, sort, hours = null) => {
       (a, b) => rank(a) - rank(b) || price(a) - price(b) || a.distance - b.distance,
     )
   }
-  return places.sort((a, b) => rank(a) - rank(b) || a.distance - b.distance)
+  const kept = sort === 'charging' ? places.filter((place) => place.charging) : places
+  return kept.sort((a, b) => rank(a) - rank(b) || a.distance - b.distance)
 }
 
 // 結果下方的快速回覆：切換排序方式、看路邊停車格、切換汽車／機車停車場
@@ -103,6 +105,7 @@ const optionItems = (query, { estimate = true } = {}) => {
     [null, '照距離', `依距離查詢附近${name}`],
     ...(vehicle === 'car' ? [['cheap', '最便宜', `依價格查詢附近${name}`]] : []),
     ['available', '只看有空位', `只看有空位的${name}`],
+    ...(vehicle === 'car' ? [['charging', '有充電樁', `只看有充電樁的${name}`]] : []),
   ]
   const items = sorts
     .filter(([sort]) => sort !== (query.sort ?? null))
@@ -172,8 +175,8 @@ export default async (event, query = event.message) => {
   try {
     const { latitude, longitude } = query
     const radius = query.radius ?? NEARBY_KM
-    // 機車不提供「最便宜」（按鈕資料被改過才會有）
-    const sort = vehicle === 'motor' && query.sort === 'cheap' ? null : query.sort
+    // 機車不提供「最便宜」「有充電樁」（按鈕資料被改過才會有）
+    const sort = vehicle === 'motor' && query.sort !== 'available' ? null : query.sort
     // 估算停車費的時數（只有汽車停車場）
     const hours = vehicle === 'car' ? (query.hours ?? null) : null
     const tdxCity =
@@ -272,6 +275,15 @@ export default async (event, query = event.message) => {
       )
       return
     }
+    if (nearest.length === 0 && sort === 'charging' && candidates.length > 0) {
+      // 新北市的開放資料沒有充電樁的欄位（charging 是 null），不能說附近沒有
+      const unknown = candidates.some((place) => place.charging === null)
+      const text = `附近 ${radius} 公里內查無有充電樁的${name}`
+      await event.reply(
+        emptyReply(unknown ? `${text}（新北市的資料沒有提供充電樁資訊）` : text, query, radius),
+      )
+      return
+    }
     if (nearest.length === 0) {
       let text = `附近 ${radius} 公里內查無${name}`
       if (vehicle === 'car' && !hasTdxKey()) text += '（目前只提供臺北市與新北市的停車場資料）'
@@ -292,6 +304,9 @@ export default async (event, query = event.message) => {
     const notes = [
       ...hiddenNotes(sort === 'available' ? candidates : nearest, sort),
       radius !== NEARBY_KM ? `查詢範圍：附近 ${radius} 公里內` : '',
+      sort === 'charging' && candidates.some((place) => place.charging === null)
+        ? '新北市的資料沒有提供充電樁資訊，所以沒有列入'
+        : '',
       sort === 'cheap' && hours
         ? `依停 ${hours} 小時的估計停車費由低到高排列（是範圍的取中間值，抓不到價格的排在後面）`
         : (SORT_NOTES[sort] ?? ''),

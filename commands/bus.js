@@ -265,6 +265,34 @@ const notFoundReply = (query, radius, routeName, data) => {
   return emptyReply(text, query, radius)
 }
 
+// 新北市的到站資料更新時會先清空，約 30 秒才補齊。等這麼久還沒補齊就同時向 TDX 查，先拿到的先用
+// （補齊前查得到的站位是零散的，不能只等附近的站位：2026-12-30 實測多半要到整份補齊才完整）
+const ETA_BACKUP_AFTER_MS = 6 * 1000
+
+// 雙北某個城市的到站時間；開放資料抓不到或太久時，改向 TDX 查附近這幾個站位。都查不到時回傳 null
+const loadCityEta = async (city, ids) => {
+  const open = city.loadEta()
+  const loadBackup = () => {
+    return loadTdxBackupEta(city, ids).catch((error) => {
+      console.error(`${city.name}公車到站資料改查 TDX 也失敗`, error.message)
+      throw error
+    })
+  }
+  try {
+    if (!hasTdxKey()) return await open
+    let timer
+    const slow = new Promise((resolve) => {
+      timer = setTimeout(resolve, ETA_BACKUP_AFTER_MS, null)
+    })
+    const eta = await Promise.race([open, slow]).finally(() => clearTimeout(timer))
+    if (eta) return eta
+  } catch (error) {
+    console.error(error.message)
+    return hasTdxKey() ? loadBackup().catch(() => null) : null
+  }
+  return Promise.any([open, loadBackup()]).catch(() => null)
+}
+
 // 這些站牌的到站時間：只抓用得到的資料，避免一個城市更新中拖慢另一個城市
 // 回傳 { etaOf, routesOf, isBackupEta }，參數都是站位：
 // etaOf 是 { at, buses }（抓不到時是 null）；routesOf 是路線清單（給「往 ○○」用）；
@@ -276,19 +304,8 @@ const loadEtas = async (places, routeName, data) => {
   const [etaEntries, areaEntries] = await Promise.all([
     Promise.all(
       neededCities.map(async (city) => {
-        try {
-          return [city, await city.loadEta()]
-        } catch (error) {
-          console.error(error.message)
-          // 改向 TDX 查附近這幾個站位的到站時間
-          if (!hasTdxKey()) return [city, null]
-          const ids = stopsOf((s) => s.city === city).map((s) => s.id)
-          const backup = await loadTdxBackupEta(city, ids).catch((backupError) => {
-            console.error(`${city.name}公車到站資料改查 TDX 也失敗`, backupError.message)
-            return null
-          })
-          return [city, backup]
-        }
+        const ids = stopsOf((s) => s.city === city).map((s) => s.id)
+        return [city, await loadCityEta(city, ids)]
       }),
     ),
     Promise.all(

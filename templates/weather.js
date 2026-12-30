@@ -69,6 +69,42 @@ const nowBlock = ({ temp, feels, condition }) => {
   }
 }
 
+// 降雨機率到這個數字就提醒帶傘
+const UMBRELLA_RAIN = 60
+const rainText = (rain) => {
+  return rain >= UMBRELLA_RAIN
+    ? `最高 ${percent(rain)}，記得帶傘 ☂️`
+    : `未來 12 小時最高 ${percent(rain)}`
+}
+
+// 未來 12 小時：每 3 小時一欄，時間、圖示、溫度、降雨機率
+const hourColumn = ({ at, temp, rain, condition }, offset) => {
+  const line = (text, extra = {}) => {
+    return { type: 'text', text, size: 'xs', color: GRAY, align: 'center', ...extra }
+  }
+  return {
+    type: 'box',
+    layout: 'vertical',
+    flex: 1,
+    spacing: 'xs',
+    contents: [
+      line(clockText(at, offset)),
+      line(condition.icon || '－', { size: 'lg' }),
+      line(degrees(temp), { size: 'sm', weight: 'bold', color: '#212121' }),
+      line(percent(rain), { color: THEME.strong }),
+    ],
+  }
+}
+const hoursBlock = (hours, offset) => {
+  return {
+    type: 'box',
+    layout: 'horizontal',
+    paddingTop: '8px',
+    paddingBottom: '8px',
+    contents: hours.map((hour) => hourColumn(hour, offset)),
+  }
+}
+
 // 一天一列：日期、天氣狀況、最低～最高溫、降雨機率
 // 欄寬照最長的內容分配（「12/28 一」「晴時多雲」「-15～-8°」「100%」），才不會被截斷
 const dayRow = ({ date, min, max, rain, condition }) => {
@@ -131,6 +167,8 @@ export const weatherSummary = (weather, place) => {
 export default (weather, place, query, now = Date.now()) => {
   const { offset, observedAt, humidity, wind, rain } = weather
   const today = localDate(now, offset)
+  // 資料快取 10 分鐘，已經過去的時段不列
+  const hours = (weather.hours ?? []).filter((hour) => hour.at > now)
   const days = weather.days.filter((day) => day.date > today).slice(0, SHOW_DAYS)
 
   return {
@@ -160,10 +198,13 @@ export default (weather, place, query, now = Date.now()) => {
         listHeading('目前天氣', `當地 ${clockText(observedAt, offset)} 的資料`),
         ...lined([
           nowBlock(weather),
-          infoRow('降雨', `未來 12 小時最高 ${percent(rain)}`),
+          infoRow('降雨', rainText(rain)),
           infoRow('濕度', percent(humidity)),
           infoRow('風速', windText(wind)),
         ]),
+        ...(hours.length > 0
+          ? [listHeading('未來 12 小時', '溫度・降雨機率'), ...lined([hoursBlock(hours, offset)])]
+          : []),
         ...(days.length > 0
           ? [
               listHeading(`未來 ${days.length} 天`, '最低～最高溫・降雨機率'),

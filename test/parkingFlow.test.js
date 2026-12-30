@@ -46,6 +46,7 @@ const TAIPEI_PARKS = [
   park('T3', '市民停車場', offset(0, 800), {
     TOTALCAR: '80',
     TOTALMOTOR: '20',
+    ChargingStation: '4',
     PAYEX: '小型車計時20元',
   }),
   park('T5', '休息停車場', offset(200), {
@@ -109,7 +110,13 @@ test('汽車停車場：照距離排，已滿的、休息中的排最後，3 公
   // 照距離是預設的排法，不用說明，回覆只有卡片
   assert.equal(reply.type, 'flex')
   assert.match(reply.altText, /^附近汽車停車場：華山停車場（[^）]+）剩 50 格/)
-  assert.deepEqual(buttonsOf(reply), ['最便宜', '只看有空位', '估算停車費', '機車停車場'])
+  assert.deepEqual(buttonsOf(reply), [
+    '最便宜',
+    '只看有空位',
+    '有充電樁',
+    '估算停車費',
+    '機車停車場',
+  ])
   const [huashan, civic] = reply.contents.contents
   assert.match(allText(huashan), /計時\n30 元\/時/)
   // 沒有即時車位的停車場仍然列出
@@ -134,7 +141,13 @@ test('最便宜：照每小時價格排，已滿、休息中的仍然排最後',
     '忠孝停車場',
     '休息停車場',
   ])
-  assert.deepEqual(buttonsOf(reply), ['照距離', '只看有空位', '估算停車費', '機車停車場'])
+  assert.deepEqual(buttonsOf(reply), [
+    '照距離',
+    '只看有空位',
+    '有充電樁',
+    '估算停車費',
+    '機車停車場',
+  ])
 })
 
 test('估算停 2 小時的停車費：卡片上有估算，按鈕可以改時數', async () => {
@@ -154,6 +167,20 @@ test('只看有空位：只留確定有空位、不在休息時間的', async ()
   const [note, cards] = reply
   assert.match(note, /只列出目前確定有空位、不在休息時間的停車場/)
   assert.deepEqual(cardNames(cards, NAMES), ['華山停車場', '板橋停車場'])
+})
+
+test('有充電樁：只留有充電樁的，說明新北市沒有這項資料；機車停車場忽略這個條件', async () => {
+  const reply = await query({ sort: 'charging' })
+  const [note, cards] = reply
+  assert.match(note, /只列出有充電樁的停車場/)
+  assert.match(note, /新北市的資料沒有提供充電樁資訊/)
+  assert.deepEqual(cardNames(cards, NAMES), ['市民停車場'])
+  assert.ok(!buttonsOf(reply).includes('有充電樁'))
+  const south = offset(-3500)
+  const empty = await query({ latitude: south.lat, longitude: south.lng, sort: 'charging' })
+  assert.match(empty.text, /查無有充電樁的汽車停車場（新北市的資料沒有提供充電樁資訊）/)
+  const motor = await query({ vehicle: 'motor', sort: 'charging' })
+  assert.equal(cardNames(motor, NAMES).length, 3)
 })
 
 test('機車停車場：只列出有機車格的，沒有「最便宜」與估算停車費', async () => {

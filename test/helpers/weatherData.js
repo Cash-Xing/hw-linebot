@@ -49,6 +49,9 @@ export const openMeteoData = () => ({
   hourly: {
     time: ['2026-12-24T12:00', '2026-12-24T13:00', '2026-12-24T14:00'],
     precipitation_probability: [0, 40, null],
+    temperature_2m: [14, 13.6, 12.7],
+    weather_code: [0, 61, 3],
+    is_day: [1, 1, 1],
   },
   daily: {
     time: ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28'],

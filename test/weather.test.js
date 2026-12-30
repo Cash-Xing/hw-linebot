@@ -80,6 +80,36 @@ test('OpenWeather：降雨機率只看未來 12 小時（4 個時段）', () => 
   assert.equal(parseOpenWeather(current, forecast).rain, 35)
 })
 
+test('未來 12 小時：每 3 小時一筆，兩個來源格式相同', () => {
+  const { current, forecast } = openWeatherData({ now: NOW, offset: 9 * 3600 })
+  Object.assign(forecast.list[1], { pop: 0.7, weather: [{ id: 500, icon: '10n' }] })
+  const { hours } = parseOpenWeather(current, forecast)
+  assert.equal(hours.length, 4)
+  assert.deepEqual(hours[1], {
+    at: forecast.list[1].dt * 1000,
+    temp: 6,
+    rain: 70,
+    condition: { text: '小雨', icon: '🌧️' },
+  })
+  // Open-Meteo 每小時一筆：降雨機率取 3 小時裡最高的
+  assert.deepEqual(parseOpenMeteo(openMeteoData()).hours, [
+    { at: NOW + 105 * 60 * 1000, temp: 12.7, rain: 40, condition: { text: '陰', icon: '☁️' } },
+  ])
+})
+
+test('天氣卡片：未來 12 小時的時段；會下雨時提醒帶傘，過去的時段不列', () => {
+  const { current, forecast } = openWeatherData({ now: NOW, offset: 9 * 3600 })
+  const dry = allText(templateWeather(parseOpenWeather(current, forecast), place, query, NOW))
+  assert.ok(dry.includes('未來 12 小時\n'))
+  assert.ok(dry.includes('15:00') && dry.includes('00:00'))
+  assert.ok(!dry.includes('帶傘'))
+  forecast.list[0].pop = 0.6
+  const weather = parseOpenWeather(current, forecast)
+  assert.match(allText(templateWeather(weather, place, query, NOW)), /最高 60%，記得帶傘/)
+  const later = allText(templateWeather(weather, place, query, NOW + 3 * 60 * 60 * 1000))
+  assert.ok(!later.includes('15:00\n'))
+})
+
 test('Open-Meteo：當地時間換算成正確的時刻，降雨機率取最高的', () => {
   const weather = parseOpenMeteo(openMeteoData())
   assert.equal(weather.source, 'open-meteo')

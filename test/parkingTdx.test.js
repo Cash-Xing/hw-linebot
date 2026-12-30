@@ -149,7 +149,13 @@ test('臺中市：查 TDX 的停車場，整理名稱，略過機車停車場，
   // TDX 的資料要標示來源
   assert.ok(allText(lalaport).includes(TDX_CREDIT))
   // 臺中市有路邊停車格的資料；沒有機車停車場的資料，不放機車的按鈕
-  assert.deepEqual(buttonsOf(reply), ['最便宜', '只看有空位', '估算停車費', '路邊停車格'])
+  assert.deepEqual(buttonsOf(reply), [
+    '最便宜',
+    '只看有空位',
+    '有充電樁',
+    '估算停車費',
+    '路邊停車格',
+  ])
 })
 
 test('臺中市：TDX 的查詢帶權杖與範圍條件，只查附近停車場的車位', () => {

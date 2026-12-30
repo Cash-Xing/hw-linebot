@@ -25,6 +25,9 @@ const PAUSE_MS = 5 * 60 * 1000
 let pausedUntil = 0
 
 const RAIN_HOURS = 12
+// 未來 12 小時的分時預報：每 3 小時一筆，共 4 筆
+const HOUR_STEP = 3
+const HOUR_SLOTS = RAIN_HOURS / HOUR_STEP
 
 // ---- 天氣狀況 ----
 // 兩個來源的代碼統一成這些文字；越後面越嚴重，一天裡有好幾種時顯示最嚴重的那一種
@@ -153,7 +156,7 @@ export const parseOpenWeather = (current, forecast) => {
   const offset = current.timezone ?? 0
   const sky = current.weather?.[0]
   const slots = forecast.list ?? []
-  const soon = slots.slice(0, RAIN_HOURS / 3).map((slot) => slot.pop)
+  const soon = slots.slice(0, HOUR_SLOTS)
   return checked({
     source: 'openweather',
     offset,
@@ -163,8 +166,17 @@ export const parseOpenWeather = (current, forecast) => {
     humidity: current.main?.humidity,
     // 公尺/秒
     wind: current.wind?.speed,
-    rain: Math.round((highest(soon) ?? 0) * 100),
+    rain: Math.round((highest(soon.map((slot) => slot.pop)) ?? 0) * 100),
     condition: conditionOf(openWeatherText(sky?.id), sky?.icon?.endsWith('n')),
+    hours: soon.map((slot) => ({
+      at: slot.dt * 1000,
+      temp: slot.main?.temp,
+      rain: Math.round((slot.pop ?? 0) * 100),
+      condition: conditionOf(
+        openWeatherText(slot.weather?.[0]?.id),
+        slot.weather?.[0]?.icon?.endsWith('n'),
+      ),
+    })),
     days: openWeatherDays(slots, offset),
   })
 }
@@ -182,6 +194,20 @@ const loadOpenWeather = async ({ latitude, longitude }) => {
 }
 
 // ---- Open-Meteo ----
+// 每小時一筆的預報，每 3 小時取一筆；第一筆是現在這個小時，所以從第 3 筆之後開始取
+// 降雨機率取這 3 小時裡最高的，才不會漏掉中間會下雨的那個小時
+const openMeteoHours = (hourly, offset) => {
+  const times = hourly.time ?? []
+  return Array.from({ length: HOUR_SLOTS }, (_, i) => (i + 1) * HOUR_STEP - 1)
+    .filter((at) => at < times.length)
+    .map((at) => ({
+      at: Date.parse(`${times[at]}Z`) - offset * 1000,
+      temp: hourly.temperature_2m?.[at],
+      rain: highest((hourly.precipitation_probability ?? []).slice(at - HOUR_STEP + 1, at + 1)),
+      condition: conditionOf(wmoText(hourly.weather_code?.[at]), hourly.is_day?.[at] === 0),
+    }))
+}
+
 export const parseOpenMeteo = (data) => {
   const { current = {}, hourly = {}, daily = {} } = data
   const offset = data.utc_offset_seconds ?? 0
@@ -196,6 +222,7 @@ export const parseOpenMeteo = (data) => {
     wind: current.wind_speed_10m,
     rain: highest(hourly.precipitation_probability ?? []),
     condition: conditionOf(wmoText(current.weather_code), current.is_day === 0),
+    hours: openMeteoHours(hourly, offset),
     days: (daily.time ?? []).map((date, i) => ({
       date,
       min: daily.temperature_2m_min[i],
@@ -217,7 +244,7 @@ const loadOpenMeteo = async ({ latitude, longitude }) => {
       wind_speed_unit: 'ms',
       current:
         'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day',
-      hourly: 'precipitation_probability',
+      hourly: 'precipitation_probability,temperature_2m,weather_code,is_day',
       daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
     },
   })
@@ -248,8 +275,9 @@ const load = async (location) => {
   return tracked(OPEN_METEO, () => loadOpenMeteo(location))
 }
 
-// 回傳 { source, offset, observedAt, temp, feels, humidity, wind, rain, condition, days }
+// 回傳 { source, offset, observedAt, temp, feels, humidity, wind, rain, condition, hours, days }
 // offset 是當地和 UTC 的時差（秒）；rain 是未來 12 小時最高的降雨機率（%），沒有資料時是 null
+// hours 是未來 12 小時每 3 小時的 { at, temp, rain, condition }，at 是毫秒
 // days 是每天的 { date, min, max, rain, condition }；兩個來源都抓不到時拋出錯誤
 export const loadWeather = async ({ latitude, longitude }) => {
   // 取到小數點後 2 位（約 1 公里），附近的查詢可以共用，也不把精確的位置送出去
